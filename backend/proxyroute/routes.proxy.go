@@ -33,8 +33,6 @@ func MainProxyRoutes(app *fiber.App) {
 
 	go handlers.WatchConfigFile(config.BasePath + config.ConfigPath)
 
-	app.Use(handlers.MaxBodySize(3 * 1024 * 1024))
-
 	RegisterRoutes(app)
 }
 
@@ -75,6 +73,9 @@ func RegisterRoutes(app *fiber.App) {
 		}
 		if service.SessionProtection {
 			middlewares = append(middlewares, middleware.ValidateSession)
+		}
+		if service.LimitBodySize {
+			middlewares = append(middlewares, handlers.MaxBodySize(config.BodySizeLimit))
 		}
 		// if service.RbacProtection {
 		// 	middlewares = append(middlewares, middleware.AuthRBAC)

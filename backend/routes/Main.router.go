@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"go-gerbang/config"
 	"go-gerbang/handlers"
 	"go-gerbang/middleware"
 	"go-gerbang/services"
@@ -24,7 +25,7 @@ func MainRoutes(mainApp *fiber.App) {
 	mainApp.Post("/config-file", middleware.CsrfProtection, middleware.Auth, services.HandleConfigFile)
 
 	app := mainApp.Group("/")
-	app.Use(handlers.MaxBodySize(3 * 1024 * 1024))
+	app.Use(handlers.MaxBodySize(config.BodySizeLimit))
 
 	app.Get("/check-migration", services.CheckMigrationStatus)
 

@@ -46,11 +46,11 @@ var SecretKey = Config("SECRET_KEY_APIGATEWAY")
 var CookieKey = Config("KEY_COOKIE_APIGATEWAY")
 
 // DEV
-var SecureCookies = false //change true to prod false to dev
+// var SecureCookies = false //change true to prod false to dev
 var CookieSameSite = "Lax"
 
 // PROD
-// var SecureCookies = true //change true to prod false to dev
+var SecureCookies = Config("SECURE_COOKIES") == "true" //change true to prod false to dev
 
 func GetTrustedOrigins() []string {
 	originsStr := Config("TRUSTED_ORIGINS")
@@ -64,3 +64,5 @@ func GetTrustedOrigins() []string {
 	}
 	return origins
 }
+
+var BodySizeLimit = 3 * 1024 * 1024

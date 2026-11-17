@@ -9,6 +9,7 @@ type Service struct {
 	CsrfProtection    bool   `json:"csrf_protection"`
 	RbacProtection    bool   `json:"rbac_protection"`
 	Status            bool   `json:"status"`
+	LimitBodySize     bool   `json:"limit_body_size"`
 	// JwtProtection     bool   `json:"jwt_protection"`
 }
 

@@ -85,12 +85,12 @@ func main() {
 		ProxyHeader:       "X-Forwarded-For",
 		ReduceMemoryUsage: true,
 		// NEW CONFIG
-		ReadTimeout:     50 * time.Second,
-		WriteTimeout:    50 * time.Second,
-		IdleTimeout:     50 * time.Second,
-		Concurrency:     2048,
-		ReadBufferSize:  4096,
-		WriteBufferSize: 4096,
+		ReadTimeout:  50 * time.Second,
+		WriteTimeout: 50 * time.Second,
+		IdleTimeout:  50 * time.Second,
+		Concurrency:  2048,
+		// ReadBufferSize:  4096,
+		// WriteBufferSize: 4096,
 	})
 
 	app.Use(idempotency.New(idempotency.Config{

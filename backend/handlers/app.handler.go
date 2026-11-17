@@ -448,12 +448,20 @@ func ExecuteScript(scriptPath, workDir string) error {
 
 func MaxBodySize(max int) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		if c.Request().Header.ContentLength() > max {
-			return fiber.ErrRequestEntityTooLarge
+		if contentLength := c.Request().Header.ContentLength(); contentLength > max {
+			return c.Status(fiber.StatusInternalServerError).JSON(&ErrorStruct{
+				Message: fmt.Sprintf("file request too large: Content-Length %d bytes exceeds max of %d bytes", contentLength, max),
+				Status:  false,
+				Code:    fiber.StatusInternalServerError,
+			})
 		}
 
 		if len(c.Body()) > max {
-			return fiber.ErrRequestEntityTooLarge
+			return c.Status(fiber.StatusRequestEntityTooLarge).JSON(&ErrorStruct{
+				Message: fmt.Sprintf("file request too large: body size %d bytes exceeds max of %d bytes", len(c.Body()), max),
+				Status:  false,
+				Code:    fiber.StatusRequestEntityTooLarge,
+			})
 		}
 
 		return c.Next()
