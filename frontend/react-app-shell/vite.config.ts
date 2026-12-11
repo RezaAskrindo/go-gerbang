@@ -4,14 +4,14 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from "@tailwindcss/vite"
 import cssInjectedByJsPlugin from 'vite-plugin-css-injected-by-js'
 import federation from '@originjs/vite-plugin-federation'
-import basicSsl from '@vitejs/plugin-basic-ssl'
+// import basicSsl from '@vitejs/plugin-basic-ssl'
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
     cssInjectedByJsPlugin({
-      relativeCSSInjection: true 
+      relativeCSSInjection: true
     }),
     federation({
       name: 'app-shell',
@@ -25,7 +25,7 @@ export default defineConfig({
       },
       shared: ['react']
     }),
-    basicSsl()
+    // basicSsl()
   ],
   resolve: {
     alias: {
@@ -34,16 +34,15 @@ export default defineConfig({
   },
   server: {
     port: 3000,
-    // @ts-ignore
-    https: true,
     proxy: {
       '/backend': {
         // target: 'http://localhost:9000',
         target: 'https://gateway.siskor.web.id',
-        changeOrigin: true,
-        secure: true,
         cookieDomainRewrite: 'localhost',
-        rewrite: (path: string) => path.replace(/^\/backend/, '')
+        rewrite: (path: string) => path.replace(/^\/backend/, ''),
+        // FOR HTTPS
+        // changeOrigin: true,
+        // secure: true,
       },
     },
   },
@@ -53,6 +52,6 @@ export default defineConfig({
     port: 2001,
   },
   build: {
-    cssCodeSplit: true 
+    cssCodeSplit: true
   }
 })

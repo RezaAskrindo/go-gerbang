@@ -77,9 +77,6 @@ func RegisterRoutes(app *fiber.App) {
 		if service.LimitBodySize {
 			middlewares = append(middlewares, handlers.MaxBodySize(config.BodySizeLimit))
 		}
-		// if service.RbacProtection {
-		// 	middlewares = append(middlewares, middleware.AuthRBAC)
-		// }
 
 		// Build args properly
 		if len(middlewares) > 0 {

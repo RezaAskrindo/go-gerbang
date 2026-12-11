@@ -20,6 +20,8 @@ import {
 } from "@/components/ui/form"
 import { cn } from "@/lib/utils";
 
+import { version } from "../../package.json";
+
 const formSchema = z.object({
   identity: z.string().min(2, {
     message: "Identity Wajib Di Isi",
@@ -43,23 +45,18 @@ function LoginForm({
   ResetPasswordForm,
   ...props
 }: LoginFormProps) {
-  
   const [showPassword, setShowPassword] = useState(false);
   const [loadingButton, setLoadingButton] = useState(false);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
-    defaultValues: {
-      identity: "",
-      password: "",
-    },
+    defaultValues: { identity: "", password: "" },
   })
 
   function onSubmit(values: z.infer<typeof formSchema>) {
     if (!loginSend) return true;
-    
-    setLoadingButton(true);
 
+    setLoadingButton(true);
     loginSend(values);
 
     setTimeout(() => {
@@ -72,7 +69,7 @@ function LoginForm({
       <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-6" {...props}>
 
         {HeaderLogin && <HeaderLogin />}
-        
+
         <div className="grid gap-6">
           <FormField
             control={form.control}
@@ -146,7 +143,6 @@ function LoginForm({
   )
 }
 
-
 interface LoginProps {
   ImageLogo?: string
   ImageLogoWhite?: string
@@ -180,12 +176,15 @@ export default function AppLogin({
         </div>
         <div className="flex flex-1 items-center justify-center">
           <div className="w-full max-w-xs">
-            <LoginForm 
-              loginSend={loginSend} 
-              HeaderLogin={HeaderLogin} 
-              FooterLogin={FooterLogin} 
-              ResetPasswordForm={ResetPasswordForm} 
+            <LoginForm
+              loginSend={loginSend}
+              HeaderLogin={HeaderLogin}
+              FooterLogin={FooterLogin}
+              ResetPasswordForm={ResetPasswordForm}
             />
+            <div>
+              App Version: { version }
+            </div>
           </div>
         </div>
       </div>

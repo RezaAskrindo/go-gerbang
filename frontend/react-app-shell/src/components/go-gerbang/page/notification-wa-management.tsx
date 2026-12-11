@@ -123,7 +123,7 @@ export function SheetNotificationWaForm({
     const method = dataForm ? "PUT" : "POST";
 
     const getCsrf = await FetchCsrfToken();
-            
+
     try {
       const response = await (await fetch(urlSubmit, {
         method: method,
@@ -148,6 +148,7 @@ export function SheetNotificationWaForm({
 
   useEffect(() => {
     if (dataForm) {
+      form.setValue("tenant_id", dataForm.tenant_id);
       form.setValue("phone", dataForm.phone);
       form.setValue("status", dataForm.status as "active" | "inactive");
     } else {
@@ -214,11 +215,11 @@ export function SheetNotificationWaForm({
                   <FormItem>
                     <FormLabel>Phone Number</FormLabel>
                     <FormControl>
-                      <Input 
-                        type="text" 
-                        placeholder="e.g., +1234567890" 
+                      <Input
+                        type="text"
+                        placeholder="e.g., +1234567890"
                         className={cn(field.value && 'border-green-700')}
-                        {...field} 
+                        {...field}
                       />
                     </FormControl>
                     <FormMessage />
@@ -232,23 +233,7 @@ export function SheetNotificationWaForm({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Status</FormLabel>
-                    <Input 
-                        type="text" 
-                        placeholder="created" 
-                        className={cn(field.value && 'border-green-700')}
-                        {...field} 
-                      />
-                    {/* <Select name={field.name} value={field.value} onValueChange={field.onChange}>
-                      <FormControl>
-                        <SelectTrigger className={cn(field.value && 'border-green-700')}>
-                          <SelectValue placeholder="Select status" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="active">Active</SelectItem>
-                        <SelectItem value="inactive">Inactive</SelectItem>
-                      </SelectContent>
-                    </Select> */}
+                    <Input type="text" placeholder="created" className={cn(field.value && 'border-green-700')} {...field} disabled={ typeof dataForm?.id !== "undefined" }  />
                     <FormMessage />
                   </FormItem>
                 )}
@@ -366,8 +351,8 @@ export function WhatsAppConnectDialog({
         <div className="flex flex-col gap-4 py-6">
           {qrCode ? (
             <div className="flex justify-center">
-              <img 
-                src={`data:image/png;base64,${qrCode}`} 
+              <img
+                src={`data:image/png;base64,${qrCode}`}
                 alt="WhatsApp QR Code"
                 className="w-64 h-64 border rounded-lg"
               />
@@ -393,8 +378,8 @@ export function WhatsAppConnectDialog({
               Close
             </Button>
           </DialogClose>
-          <Button 
-            className="flex-1" 
+          <Button
+            className="flex-1"
             onClick={handleConnect}
             disabled={isConnecting || loading}
           >
@@ -462,11 +447,7 @@ export default function WhatsAppNotificationManagement() {
         return (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                className="data-[state=open]:bg-muted text-muted-foreground flex size-6"
-                size="icon"
-              >
+              <Button variant="ghost" className="data-[state=open]:bg-muted text-muted-foreground flex size-6" size="icon">
                 <EllipsisVertical />
                 <span className="sr-only">Open menu</span>
               </Button>
@@ -475,30 +456,62 @@ export default function WhatsAppNotificationManagement() {
               <DropdownMenuItem onClick={() => {setOpenSheet(true); setDataForm(raw)}}>
                 Edit
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => {setOpenQRDialog(true); setDataForm(raw)}}>
+              {raw.status !== "connected" && <DropdownMenuItem onClick={() => {setOpenQRDialog(true); setDataForm(raw)}}>
                 Connect WhatsApp
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => {
-                toast.promise(
-                  fetch(`${BackendUrlBase}/publish?p=wa`, {
-                    method: "POST",
-                    credentials: "include",
-                    signal: AbortSignal.timeout(10000)
-                  }).then(async (res) => {
-                    if (!res.ok) throw new Error("Request failed");
-                    const data = await res.json();
-                    if (!data.status) throw new Error(data.message || "Failed to test");
-                    return data;
-                  }),
-                  {
-                    loading: "Sending test wa...",
-                    success: () => "Test wa sent successfully",
-                    error: (err) => err.message || "Failed to send test wa",
-                  }
-                );
+              </DropdownMenuItem>}
+              {raw.status === "connected" && <DropdownMenuItem onClick={() => {
+                if (raw.id) {
+                  const payload = {
+                    account_id: raw.id,
+                    to: "6285724416179",
+                    message: `Testing WA ${new Date().toISOString()}`
+                  };
+                  toast.promise(
+                    fetch(`${baseUrlWaNotif}/${raw.id}/messages`, {
+                      method: "POST",
+                      credentials: "include",
+                      body: JSON.stringify(payload),
+                      // signal: AbortSignal.timeout(10000)
+                    }).then(async (res) => {
+                      if (!res.ok) throw new Error("Request failed");
+                      return data;
+                    }),
+                    {
+                      loading: "Sending test wa...",
+                      success: () => "Test wa sent successfully",
+                      error: (err) => err.message || "Failed to send test wa",
+                    }
+                  );
+                } else {
+                  toast.error("NEED ID PARAMS")
+                }
               }}>
                 Test
-              </DropdownMenuItem>
+              </DropdownMenuItem>}
+              {raw.status === "connected" && <DropdownMenuItem onClick={() => {
+                if (raw.id) {
+                  toast.promise(
+                    fetch(`${BackendUrlBase}/publish?p=wa&id=${raw.id}`, {
+                      method: "POST",
+                      credentials: "include",
+                      signal: AbortSignal.timeout(10000)
+                    }).then(async (res) => {
+                      if (!res.ok) throw new Error("Request failed");
+                      // const data = await res.json();
+                      // if (!data.status) throw new Error(data.message || "Failed to test");
+                      return data;
+                    }),
+                    {
+                      loading: "Sending test wa...",
+                      success: () => "Test wa sent successfully",
+                      error: (err) => err.message || "Failed to send test wa",
+                    }
+                  );
+                } else {
+                  toast.error("NEED ID PARAMS")
+                }
+              }}> Test with Publish
+              </DropdownMenuItem>}
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => {setOpenDialog(true); setDataForm(raw)}}>
                 Delete
@@ -533,9 +546,9 @@ export default function WhatsAppNotificationManagement() {
         {isLoading ? <TableSkeleton /> : <CardInformation name="WhatsApp Accounts" description="List of WhatsApp accounts for sending notifications" rowIdKey="phone" columnsDetail={columnsNotificationWa} data={data?.data ?? []} />}
       </div>
 
-      <SheetNotificationWaForm 
-        openSheet={openSheet} 
-        setOpenSheet={setOpenSheet} 
+      <SheetNotificationWaForm
+        openSheet={openSheet}
+        setOpenSheet={setOpenSheet}
         dataForm={dataForm}
         setDataForm={setDataForm}
         mutateData={mutate}
@@ -557,8 +570,8 @@ export default function WhatsAppNotificationManagement() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction 
-              variant="destructive" 
+            <AlertDialogAction
+              variant="destructive"
               onClick={() => {
                 if (dataForm?.id) {
                   toast.promise(
@@ -585,7 +598,7 @@ export default function WhatsAppNotificationManagement() {
                         setOpenDialog(false);
                         return err.message || "Failed to delete";
                       },
-                    } 
+                    }
                   )
                 }
               }}

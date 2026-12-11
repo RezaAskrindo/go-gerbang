@@ -8,7 +8,8 @@
       "session_protection": false,
       "csrf_protection": false,
       "rbac_protection": false,
-      "status": false
+      "status": false,
+      "limit_body_size": false
     },
     {
       "service": "SKOR",
@@ -17,8 +18,9 @@
       "auth_protection": true,
       "session_protection": false,
       "csrf_protection": false,
-      "rbac_protection": true,
-      "status": true
+      "rbac_protection": false,
+      "status": false,
+      "limit_body_size": false
     },
     {
       "service": "GRC",
@@ -27,8 +29,9 @@
       "auth_protection": true,
       "session_protection": false,
       "csrf_protection": false,
-      "rbac_protection": true,
-      "status": true
+      "rbac_protection": false,
+      "status": false,
+      "limit_body_size": false
     },
     {
       "service": "GRC",
@@ -38,7 +41,8 @@
       "session_protection": false,
       "csrf_protection": false,
       "rbac_protection": false,
-      "status": true
+      "status": false,
+      "limit_body_size": false
     },
     {
       "service": "GRC",
@@ -47,8 +51,20 @@
       "auth_protection": true,
       "session_protection": false,
       "csrf_protection": false,
-      "rbac_protection": true,
-      "status": true
+      "rbac_protection": false,
+      "status": false,
+      "limit_body_size": false
+    },
+    {
+      "service": "Notification",
+      "path": "/api/notification",
+      "url": "http://localhost:8001",
+      "auth_protection": false,
+      "session_protection": false,
+      "csrf_protection": false,
+      "rbac_protection": false,
+      "status": false,
+      "limit_body_size": false
     }
   ]
 }

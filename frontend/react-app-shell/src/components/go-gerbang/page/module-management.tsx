@@ -1,6 +1,6 @@
 import { lazy, useEffect, useState } from "react";
 import { Ban, Check, CheckCircle, EllipsisVertical, Files, Loader, Plus, Save, X } from "lucide-react";
-import { useDropzone, type FileWithPath } from 'react-dropzone';  
+import { useDropzone, type FileWithPath } from 'react-dropzone';
 import { toast } from "sonner";
 
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -113,7 +113,7 @@ function FormModule({
   // )
 
   const [droppedFiles, setDroppedFiles] = useState<FileWithPath[]>([]);
-  const [isDragging, setIsDragging] = useState(false); 
+  const [isDragging, setIsDragging] = useState(false);
 
   useEffect(() => {
     if (data && openDialog) {
@@ -134,7 +134,7 @@ function FormModule({
     setDroppedFiles(droppedFiles as FileWithPath[]);
   };
 
-  const { getRootProps, getInputProps } = useDropzone({  
+  const { getRootProps, getInputProps } = useDropzone({
     onDrop,
     onDragEnter: () => setIsDragging(true),
     onDragLeave: () => setIsDragging(false),
@@ -148,16 +148,13 @@ function FormModule({
       return;
     }
 
+    if (loading) return;
+    setLoading(true);
+
     if (data && values.module_name) {
       await useDeleteConfiguration("MODULE_CONFIG", values.module_name);
     }
 
-    if (loading) {
-      return;
-    }
-
-    setLoading(true);
-    
     let payload = [
       {
         idConfiguration: undefined,
@@ -241,7 +238,7 @@ function FormModule({
     }
 
     const getCsrf = await FetchCsrfToken();
-    
+
     const res = await fetch(`${BackendUrlBase}/Configuration`, {
       method: "POST",
       credentials: "include",
@@ -284,7 +281,7 @@ function FormModule({
         toast.error("Upload failed: " + errorMessage);
       }
     }
-    
+
     setLoading(false);
     setOpenDialog(false);
   }
@@ -394,7 +391,7 @@ function FormModule({
                 </FormItem>
               )}
             />}
-            
+
             <div>
               <Label>Module Files</Label>
               <div className={`my-2 flex justify-center rounded-lg border-dashed px-6 py-10 ${isDragging ? 'border-3' : 'border-2'}`} {...getRootProps()}>
@@ -411,7 +408,7 @@ function FormModule({
               </div>
             </div>
           </div>
-          
+
           <div className="mt-auto flex flex-row w-full gap-2 p-4">
             <SheetClose asChild>
               <Button className="flex-1" variant="outline">
@@ -525,7 +522,7 @@ export default function ModuleManagement() {
     }
   }, [openDialog, mutate]);
 
-  
+
   const RunScript = (group: string, name: string, index: number) => {
     toast.promise(
       fetch(`${BackendUrlBase}/Configuration/${group}/execute?name=${name}&index=${index}`).then(async (res) => {
@@ -591,7 +588,7 @@ export default function ModuleManagement() {
               <DropdownMenuItem onClick={() => {setOpenDialog(true);setDataFrom(module)}}>Edit</DropdownMenuItem>
               {/* {module.execution && <DropdownMenuItem onClick={() => RunScript(module.location, module.execution as string)}>Start</DropdownMenuItem>} */}
               {module.desist && <DropdownMenuItem onClick={() => RunScript("MODULE_CONFIG", module.module_name, module.index as number)}>Restart</DropdownMenuItem>}
-              <DropdownMenuSeparator />          
+              <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => {setOpenAlert(true);setDataFrom(module)}} variant="destructive">
                 Delete
               </DropdownMenuItem>
@@ -673,7 +670,7 @@ export default function ModuleManagement() {
           <CardInformation name={`${getModule.toUpperCase()} MODULE`} rowIdKey="module_name" columnsDetail={getModule === "Frontend" ? columnsDetailFrontend : columnsDetailBackend} data={filterModule} />
         </div>
         <div>
-          <CardInformation name={`${getModule.toUpperCase()} MODULE GUIDE`} 
+          <CardInformation name={`${getModule.toUpperCase()} MODULE GUIDE`}
             Content={
               getModule === "Frontend" ?
               ContentFrontendGuide :
@@ -682,13 +679,13 @@ export default function ModuleManagement() {
           />
         </div>
       </div>
-      <FormModule 
+      <FormModule
         key={getModule}
-        openDialog={openDialog} 
-        setOpenDialog={setOpenDialog} 
-        data={dataForm} 
-        indexData={(moduleConfig?.data?.length ?? 1) - (dataForm ? 1 : 0)} 
-        // indexData={moduleConfig?.data?.length} 
+        openDialog={openDialog}
+        setOpenDialog={setOpenDialog}
+        data={dataForm}
+        indexData={(moduleConfig?.data?.length ?? 1) - (dataForm ? 1 : 0)}
+        // indexData={moduleConfig?.data?.length}
         moduleType={getModule}
       />
       <AlertDialog open={openAlert} onOpenChange={setOpenAlert}>

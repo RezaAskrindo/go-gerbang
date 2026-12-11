@@ -63,6 +63,10 @@ func PublishService(c fiber.Ctx) error {
 	}
 
 	accountID := c.Query("id")
+	if accountID == "" {
+		return handlers.UnprocessableEntityErrorResponse(c, fmt.Errorf("need base id params"))
+	}
+
 	destination := c.Query("to")
 
 	subject := ""
@@ -70,10 +74,6 @@ func PublishService(c fiber.Ctx) error {
 
 	switch publish {
 	case "wa":
-		accID := config.Config("WA_ACCOUNT_ID")
-		if accountID != "" {
-			accID = accountID
-		}
 		target := "6285724416179"
 		if destination != "" {
 			target = destination
@@ -81,15 +81,12 @@ func PublishService(c fiber.Ctx) error {
 		subject = WaPublishEventName
 		message := fmt.Sprintf("Testing With Event %s", time.Now().Format(time.RFC3339))
 		payload = map[string]interface{}{
-			"account_id": accID,
+			"account_id": accountID,
 			"to":         target,
 			"message":    message,
 		}
+		log.Println(payload)
 	case "mail":
-		accID := config.Config("EMAIL_ACCOUNT_ID")
-		if accountID != "" {
-			accID = accountID
-		}
 		target := []string{"rezaoda@gmail.com"}
 		if destination != "" {
 			target = []string{destination}
@@ -97,7 +94,7 @@ func PublishService(c fiber.Ctx) error {
 		subject = EmailPublishEventName
 		message := fmt.Sprintf("<p>Testing With Event %s</p>", time.Now().Format(time.RFC3339))
 		payload = map[string]interface{}{
-			"account_id": accID,
+			"account_id": accountID,
 			"recipients": target,
 			"subject":    "Testing Email",
 			"body_html":  message,
@@ -111,6 +108,8 @@ func PublishService(c fiber.Ctx) error {
 
 func PublishEvent(subject string, rawData interface{}) {
 	data, err := json.Marshal(rawData)
+	log.Println(subject)
+	log.Println(string(data))
 	if err != nil {
 		log.Printf("Error marshaling data: %v", err)
 	}

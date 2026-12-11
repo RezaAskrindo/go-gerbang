@@ -35,11 +35,11 @@ env GOOS=linux GOARCH=amd64 go build -o apigateway-9000
 
 OR
 
-$env:GOOS="linux"; $env:GOARCH="amd64"; go build -o apigateway-9000
+[WINDOWS] $env:CGO_ENABLED="0"; $env:GOOS="linux"; $env:GOARCH="amd64"; go build -ldflags="-s -w" -o apigateway-9000
 
 OR
 
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o apigateway-9000
+[MACOS] CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o apigateway-9000
 
 If env not work
 

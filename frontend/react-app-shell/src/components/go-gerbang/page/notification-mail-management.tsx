@@ -67,11 +67,13 @@ import TableSkeleton from "@/components/go-gerbang/table-skeleton";
 
 import { fetchSWR } from "@/services/use-swr-service";
 import { BackendUrlBase, FetchCsrfToken } from "@/services/baseService";
+import { Spinner } from "@/components/ui/spinner";
+import type { Account } from "./user-management";
 
 const baseUrlMailNotif = `${BackendUrlBase}/api/notification/mail/accounts`
 
 type TFormNotificationMail = {
-  id: string
+  id?: string
   tenant_id: string
   name: string
   from_name: string
@@ -79,26 +81,46 @@ type TFormNotificationMail = {
   smtp_host: string
   smtp_port: number
   smtp_user: string
+  smtp_password?: string
   use_ssl?: boolean
   body_html?: string
   body_text?: string
   status: string
-  created_at: string
-  updated_at: string
 }
 
 const formSchema = z.object({
   name: z.string().min(2, {message: "Name is required"}),
   from_name: z.string().min(2, {message: "From Name is required"}),
-  from_email: z.string().email({message: "Valid email required"}),
+  from_email: z.email({message: "Valid email required"}),
   smtp_host: z.string().min(2, {message: "SMTP Host is required"}),
   smtp_port: z.string().regex(/^\d+$/, {message: "Port must be a number"}),
   smtp_user: z.string().min(2, {message: "SMTP User is required"}),
   use_ssl: z.boolean().default(true).optional(),
   status: z.enum(["active", "inactive"]),
+  tenant_id: z.string().min(2, {message: "User is required"}),
 });
 
-type TFormNotificationMailSchema = z.infer<typeof formSchema>;
+const createFormSchema = formSchema.extend({
+  smtp_password: z.string().min(2, { message: "SMTP User - Password is required" }),
+});
+
+const updateFormSchema = formSchema.extend({
+  smtp_password: z.string().optional(),
+});
+
+// type TFormNotificationMailSchema = z.infer<typeof formSchema>;
+type TFormNotificationMailSchema = {
+  name: string;
+  from_name: string;
+  from_email: string;
+  smtp_host: string;
+  smtp_port: string;
+  smtp_user: string;
+  smtp_password?: string;
+  use_ssl?: boolean;
+  status: "active" | "inactive";
+  tenant_id: string;
+  };
 
 export function SheetNotificationMailForm({
   openSheet,
@@ -113,8 +135,10 @@ export function SheetNotificationMailForm({
   setDataForm?: (data: TFormNotificationMail | undefined) => void;
   mutateData: () => void
 }) {
+  const { data, isLoading } = useSWR(`${BackendUrlBase}/users/all`, fetchSWR);
+
   const form = useForm<TFormNotificationMailSchema>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(dataForm?.id ? updateFormSchema : createFormSchema),
     defaultValues: {
       name: "",
       from_name: "",
@@ -122,42 +146,75 @@ export function SheetNotificationMailForm({
       smtp_host: "",
       smtp_port: "",
       smtp_user: "",
+      smtp_password: "",
       use_ssl: true,
       status: "active",
+      tenant_id: "",
     },
   });
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
-    if (dataForm?.id) {
-      toast.success("Update Not Working Yet!");
-      return;
+    const isUpdate = Boolean(dataForm?.id);
+
+    const urlSubmit = isUpdate
+      ? `${baseUrlMailNotif}/${dataForm?.id}`
+      : baseUrlMailNotif;
+
+    const dataSend: TFormNotificationMail = {
+      ...values,
+      smtp_port: parseInt(values.smtp_port, 10),
+    };
+
+    // Do not overwrite the existing password when updating
+    if (isUpdate && !dataSend.smtp_password) {
+      delete dataSend.smtp_password;
     }
-    // console.log(dataForm)
-    // console.log(values);
-    const urlSubmit = baseUrlMailNotif;
 
-    const getCsrf = await FetchCsrfToken();
-            
-    const response = await (await fetch(urlSubmit, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json", "X-SGCsrf-Token": getCsrf },
-      body: JSON.stringify(values),
-    })).json();
+    try {
+      const getCsrf = await FetchCsrfToken();
 
-    if (response.status) {
+      const res = await fetch(urlSubmit, {
+        method: isUpdate ? "PUT" : "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-SGCsrf-Token": getCsrf,
+        },
+        body: JSON.stringify(dataSend),
+      });
+
+      const response = await res.json();
+
+      if (!res.ok || !response.status) {
+        toast.error(
+          response.message ||
+            `Failed ${isUpdate ? "Update" : "Save"} Notification`
+        );
+        return;
+      }
+
       form.reset();
       setOpenSheet(false);
       mutateData();
       setDataForm?.(undefined);
-      toast.success("Success Save Notification");
-    } else {
-      toast.error("Failed Save Notification");
+
+      toast.success(
+        isUpdate
+          ? "Success Update Notification"
+          : "Success Save Notification"
+      );
+    } catch (error) {
+      console.error("Mail notification submit error:", error);
+
+      toast.error(
+        `Failed ${isUpdate ? "Update" : "Save"} Notification`
+      );
     }
   }
 
   useEffect(() => {
     if (dataForm) {
+      form.setValue("tenant_id", dataForm.tenant_id);
       form.setValue("name", dataForm.name);
       form.setValue("from_name", dataForm.from_name);
       form.setValue("from_email", dataForm.from_email);
@@ -166,6 +223,7 @@ export function SheetNotificationMailForm({
       form.setValue("smtp_user", dataForm.smtp_user);
       form.setValue("status", dataForm.status as "active" | "inactive");
       if (dataForm.use_ssl) form.setValue("use_ssl", dataForm.use_ssl);
+      if (dataForm.smtp_password) form.setValue("smtp_password", dataForm.smtp_password);
     } else {
       form.reset();
     }
@@ -187,16 +245,38 @@ export function SheetNotificationMailForm({
             <div className="grid flex-1 auto-rows-min gap-6 px-4 overflow-auto pb-3">
               <FormField
                 control={form.control}
+                name="tenant_id"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Akun Tenant</FormLabel>
+                    {isLoading ? <Spinner /> : <Select name={field.name} value={field.value} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger className={cn(field.value && 'border-green-700')}>
+                          <SelectValue placeholder="Select status" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {data.items?.map((el: Account) => <SelectItem key={el.idAccount} value={el.idAccount as string}>
+                          {el.username}</SelectItem>)}
+                      </SelectContent>
+                    </Select>}
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
                 name="name"
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Configuration Name</FormLabel>
                     <FormControl>
-                      <Input 
-                        type="text" 
-                        placeholder="e.g., Production SMTP" 
+                      <Input
+                        type="text"
+                        placeholder="e.g., Production SMTP"
                         className={cn(field.value && 'border-green-700')}
-                        {...field} 
+                        {...field}
                       />
                     </FormControl>
                     <FormMessage />
@@ -211,11 +291,11 @@ export function SheetNotificationMailForm({
                   <FormItem>
                     <FormLabel>From Name</FormLabel>
                     <FormControl>
-                      <Input 
-                        type="text" 
-                        placeholder="e.g., Support Team" 
+                      <Input
+                        type="text"
+                        placeholder="e.g., Support Team"
                         className={cn(field.value && 'border-green-700')}
-                        {...field} 
+                        {...field}
                       />
                     </FormControl>
                     <FormMessage />
@@ -230,18 +310,17 @@ export function SheetNotificationMailForm({
                   <FormItem>
                     <FormLabel>From Email</FormLabel>
                     <FormControl>
-                      <Input 
-                        type="email" 
-                        placeholder="noreply@example.com" 
+                      <Input
+                        type="email"
+                        placeholder="noreply@example.com"
                         className={cn(field.value && 'border-green-700')}
-                        {...field} 
+                        {...field}
                       />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
               />
-
               <FormField
                 control={form.control}
                 name="smtp_host"
@@ -249,11 +328,11 @@ export function SheetNotificationMailForm({
                   <FormItem>
                     <FormLabel>SMTP Host</FormLabel>
                     <FormControl>
-                      <Input 
-                        type="text" 
-                        placeholder="smtp.gmail.com" 
+                      <Input
+                        type="text"
+                        placeholder="smtp.gmail.com"
                         className={cn(field.value && 'border-green-700')}
-                        {...field} 
+                        {...field}
                       />
                     </FormControl>
                     <FormMessage />
@@ -268,11 +347,11 @@ export function SheetNotificationMailForm({
                   <FormItem>
                     <FormLabel>SMTP Port</FormLabel>
                     <FormControl>
-                      <Input 
-                        type="text" 
-                        placeholder="587" 
+                      <Input
+                        type="text"
+                        placeholder="587"
                         className={cn(field.value && 'border-green-700')}
-                        {...field} 
+                        {...field}
                       />
                     </FormControl>
                     <FormMessage />
@@ -287,11 +366,30 @@ export function SheetNotificationMailForm({
                   <FormItem>
                     <FormLabel>SMTP User</FormLabel>
                     <FormControl>
-                      <Input 
-                        type="text" 
-                        placeholder="your-email@gmail.com" 
+                      <Input
+                        type="text"
+                        placeholder="your-email@gmail.com"
                         className={cn(field.value && 'border-green-700')}
-                        {...field} 
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="smtp_password"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>SMTP User - Password</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="text"
+                        placeholder="your email password"
+                        className={cn(field.value && 'border-green-700')}
+                        {...field}
                       />
                     </FormControl>
                     <FormMessage />
@@ -311,8 +409,8 @@ export function SheetNotificationMailForm({
                       </p>
                     </div>
                     <FormControl>
-                      <Switch 
-                        checked={field.value} 
+                      <Switch
+                        checked={field.value}
                         onCheckedChange={field.onChange}
                       />
                     </FormControl>
@@ -398,16 +496,16 @@ export function NotificationMailTemplateDialog({
   async function onSubmit(values: z.infer<typeof templateFormSchema>) {
     if (dataForm?.id) {
       const urlSubmit = `${baseUrlMailNotif}/${dataForm.id}/layout`;
-  
+
       const getCsrf = await FetchCsrfToken();
-              
+
       const response = await (await fetch(urlSubmit, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", "X-SGCsrf-Token": getCsrf },
         body: JSON.stringify(values),
       })).json();
-  
+
       if (response.status) {
         form.reset();
         setOpenTemplateDialog(false);
@@ -441,12 +539,12 @@ export function NotificationMailTemplateDialog({
           </DialogDescription>
         </DialogHeader>
           <Form {...form}>
-            <form 
+            <form
               onSubmit={form.handleSubmit(onSubmit)}
               className="flex flex-col h-full overflow-hidden flex-1"
             >
               <div className="grid grid-cols-2 gap-4 flex-1 overflow-hidden px-6 py-4">
-                
+
                 {/* Left side - Editors */}
                 <div className="flex flex-col gap-4 overflow-auto">
                   <FormField
@@ -456,10 +554,10 @@ export function NotificationMailTemplateDialog({
                       <FormItem className="flex-1 flex flex-col">
                         <FormLabel>HTML Body</FormLabel>
                         <FormControl className="flex-1">
-                          <Textarea 
-                            placeholder="<html><body>Your email template here...</body></html>" 
+                          <Textarea
+                            placeholder="<html><body>Your email template here...</body></html>"
                             className={cn(field.value && 'border-green-700', "flex-1 resize-none font-mono text-xs")}
-                            {...field} 
+                            {...field}
                           />
                         </FormControl>
                         <FormMessage />
@@ -474,10 +572,10 @@ export function NotificationMailTemplateDialog({
                       <FormItem className="flex-1 flex flex-col">
                         <FormLabel>Plain Text Body</FormLabel>
                         <FormControl className="flex-1">
-                          <Textarea 
-                            placeholder="Plain text version of your email template..." 
+                          <Textarea
+                            placeholder="Plain text version of your email template..."
                             className={cn(field.value && 'border-green-700', "flex-1 resize-none font-mono text-xs")}
-                            {...field} 
+                            {...field}
                           />
                         </FormControl>
                         <FormMessage />
@@ -560,21 +658,19 @@ export function NotificationMailTemplateDialog({
               </div>
             </form>
           </Form>
-        
+
       </DialogContent>
     </Dialog>
   );
 }
 
 export default function NotificationManagement() {
-  const tenant_id = "7ebf9c33-fd7f-41eb-93e9-f05e546d9ba6";
-
   const [openSheet, setOpenSheet] = useState(false);
   const [openDialog, setOpenDialog] = useState(false);
   const [openTemplateDialog, setOpenTemplateDialog] = useState(false);
   const [dataForm, setDataForm] = useState<TFormNotificationMail | undefined>(() => ({
     id: "",
-    tenant_id: tenant_id,
+    tenant_id: "",
     name: "",
     from_name: "",
     from_email: "",
@@ -589,7 +685,7 @@ export default function NotificationManagement() {
     updated_at: new Date().toISOString(),
   }));
 
-  const { data, isLoading, mutate } = useSWR(`${baseUrlMailNotif}?tenant_id=${tenant_id}`, fetchSWR)
+  const { data, isLoading, mutate } = useSWR(`${baseUrlMailNotif}`, fetchSWR)
 
   const columnsNotificationMail: ColumnDef<TFormNotificationMail>[] = [
     {
@@ -653,25 +749,57 @@ export default function NotificationManagement() {
                 Edit Layout
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => {
-                toast.promise(
-                  fetch(`${BackendUrlBase}/publish?p=mail`, {
-                    method: "POST",
-                    credentials: "include",
-                    signal: AbortSignal.timeout(10000)
-                  }).then(async (res) => {
-                    if (!res.ok) throw new Error("Request failed");
-                    const data = await res.json();
-                    if (!data.status) throw new Error(data.message || "Failed to test");
-                    return data;
-                  }),
-                  {
-                    loading: "Sending test email...",
-                    success: () => "Test email sent successfully",
-                    error: (err) => err.message || "Failed to send test email",
-                  }
-                );
+                if (raw.id) {
+                  const payload = {
+                    account_id: raw.id,
+                    recipients: ["rezaoda@gmail.com"],
+                    subject: "Testing Email",
+                    body_html: `<p>Testing With Event <strong>${new Date().toISOString()}</strong></p>`,
+                  };
+                  toast.promise(
+                    fetch(`${baseUrlMailNotif}/${raw.id}/send`, {
+                      method: "POST",
+                      credentials: "include",
+                      body: JSON.stringify(payload),
+                      // signal: AbortSignal.timeout(10000)
+                    }).then(async (res) => {
+                      if (!res.ok) throw new Error("Request failed");
+                      return data;
+                    }),
+                    {
+                      loading: "Sending test email...",
+                      success: () => "Test email sent successfully",
+                      error: (err) => err.message || "Failed to send test email",
+                    }
+                  );
+                } else {
+                  toast.error("NEED ID PARAMS")
+                }
               }}>
                 Test
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => {
+                if (raw.id) {
+                  toast.promise(
+                    fetch(`${BackendUrlBase}/publish?p=mail&id=${raw.id}`, {
+                      method: "POST",
+                      credentials: "include",
+                      signal: AbortSignal.timeout(10000)
+                    }).then(async (res) => {
+                      if (!res.ok) throw new Error("Request failed");
+                      return data;
+                    }),
+                    {
+                      loading: "Sending test email...",
+                      success: () => "Test email sent successfully",
+                      error: (err) => err.message || "Failed to send test email",
+                    }
+                  );
+                } else {
+                  toast.error("NEED ID PARAMS")
+                }
+              }}>
+                Test with Publish
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={() => {setOpenDialog(true); setDataForm(raw)}}>
@@ -707,10 +835,10 @@ export default function NotificationManagement() {
         {isLoading ? <TableSkeleton /> : <CardInformation name="SMTP Setup" description="There is list of SMTP Email for Notification" rowIdKey="email" columnsDetail={columnsNotificationMail} data={data?.data ?? []} />}
       </div>
 
-      <SheetNotificationMailForm 
-        openSheet={openSheet} 
-        setOpenSheet={setOpenSheet} 
-        dataForm={dataForm} 
+      <SheetNotificationMailForm
+        openSheet={openSheet}
+        setOpenSheet={setOpenSheet}
+        dataForm={dataForm}
         mutateData={mutate}
         />
 
@@ -756,7 +884,7 @@ export default function NotificationManagement() {
                       setOpenDialog(false);
                       return err.message || "Failed"
                     },
-                  } 
+                  }
                 )
               }
             }}>Delete</AlertDialogCancel>

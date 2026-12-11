@@ -62,9 +62,9 @@ import {
   LoginUser,
   LogoutUser,
 } from "@/services/baseService";
-import { 
-  CheckMigration, 
-  GetAuthSession 
+import {
+  CheckMigration,
+  GetAuthSession
 } from "@/services/use-swr-service";
 
 import AppLogin from "@/components/app-login";
@@ -78,10 +78,8 @@ const Dashboard = lazy(() => import("@/components/go-gerbang/dashboard"));
 const CaddyManagement = lazy(() => import("@/components/go-gerbang/page/caddy-management"));
 const LogManagement = lazy(() => import("@/components/go-gerbang/page/log-management"));
 const ModuleManagement = lazy(() => import("@/components/go-gerbang/page/module-management"));
-const NotificationManagement = lazy(() => import("@/components/go-gerbang/page/notification-management"));
 const NotificationMailManagement = lazy(() => import("@/components/go-gerbang/page/notification-mail-management"));
 const NotificationWaManagement = lazy(() => import("@/components/go-gerbang/page/notification-wa-management"));
-// const RbacManagement = lazy(() => import("@/components/go-gerbang/page/rbac-management"));
 const UserManagement = lazy(() => import("@/components/go-gerbang/page/user-management"));
 
 const TeamSwitcher = () => {
@@ -113,11 +111,9 @@ const NavMain = () => {
         {title: "log", url: "#/log"},
         {title: "module backend", url: "#/module-backend"},
         {title: "module frontend", url: "#/module-frontend"},
-        // {title: "notification", url: "#/notification"},
         {title: "notification-mail", url: "#/notification-mail"},
         {title: "notification-wa", url: "#/notification-wa"},
         {title: "user", url: "#/user"},
-        // {title: "rbac", url: "#/rbac"},
       ]
     }
   ]
@@ -164,12 +160,12 @@ const NavMain = () => {
 
 const NavUser = () => {
   const { isMobile } = useSidebar();
-  
+
   const { user } = useAuth();
 
   const logoutHandle = () => {
     const domain = window.location.hostname;
-    console.log(domain);
+    // console.log(domain);
     LogoutUser(domain);
   }
 
@@ -242,10 +238,8 @@ const routes: Record<string, React.ComponentType> = {
   "/log": LogManagement,
   "/module-backend": ModuleManagement,
   "/module-frontend": ModuleManagement,
-  "/notification": NotificationManagement,
   "/notification-mail": NotificationMailManagement,
   "/notification-wa": NotificationWaManagement,
-  // "/rbac": RbacManagement,
   "/user": UserManagement,
 };
 
@@ -327,7 +321,7 @@ function App() {
 
   if (checkMigration?.data?.missing?.length && checkMigration?.data?.tables?.length) {
     return <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
-        <AppBeginning  
+        <AppBeginning
           tables={checkMigration?.data?.tables}
           missing={checkMigration?.data?.missing}
         />
@@ -337,7 +331,7 @@ function App() {
 
   if (!auth) {
     return <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
-      <AppLogin 
+      <AppLogin
         ImageLogo={LogoReact}
         ImageLogoWhite={LogoReact}
         ImageBanner={Placeholder}
@@ -349,7 +343,7 @@ function App() {
   }
 
   return <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
-    <AppShell 
+    <AppShell
       TeamSwitcher={TeamSwitcher}
       NavMain={NavMain}
       NavUser={NavUser}

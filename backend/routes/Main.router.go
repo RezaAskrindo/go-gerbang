@@ -18,9 +18,6 @@ var baseConfig = basicauth.Config{
 }
 
 func MainRoutes(mainApp *fiber.App) {
-	//
-	// EXCEPT UPLOAD SIZE
-	//
 	mainApp.Post("/upload-file", middleware.Auth, services.HandleFileUpload)
 	mainApp.Post("/config-file", middleware.CsrfProtection, middleware.Auth, services.HandleConfigFile)
 
@@ -47,6 +44,7 @@ func MainRoutes(mainApp *fiber.App) {
 
 	app.Get("/log-stats-proxy", middleware.Auth, services.GetStatsLogger)
 	app.Get("/metrics", middleware.Auth, monitor.New(monitor.Config{APIOnly: true}))
+	app.Get("/metrics-all", middleware.Auth, services.MonitorService)
 	app.Get("/metrics-jetstream", middleware.Auth, services.JetStreamMetricsHandler)
 
 	app.Get("/info", middleware.CsrfProtection, middleware.Auth, services.InfoService)
@@ -55,6 +53,7 @@ func MainRoutes(mainApp *fiber.App) {
 	app.All("/proxy-local-service", middleware.CsrfProtection, middleware.Auth, services.ProxyLocalService)
 
 	app.Post("/restart", middleware.CsrfProtection, middleware.Auth, services.RestartHandler)
+	app.Post("/processes/:pid/kill", middleware.CsrfProtection, middleware.Auth, services.KillProcessHandle)
 
 	app.Get("/Configuration/:group/execute", middleware.CsrfProtection, middleware.Auth, services.ConfigExecuteScript)
 	app.Post("/Configuration", middleware.CsrfProtection, middleware.Auth, services.UpsertConfiguration)

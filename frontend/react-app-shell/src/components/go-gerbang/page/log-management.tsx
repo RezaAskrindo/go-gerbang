@@ -3,10 +3,23 @@ import useSWR from "swr";
 import { CalendarDays, ChevronRight, Clock2, Search, Timer, User } from "lucide-react";
 import type { ColumnDef } from "@tanstack/react-table";
 
-import { Chart, Palette, Tooltip } from '@highcharts/react';
-import { PieSeries } from '@highcharts/react/series/Pie';
-import { Accessibility } from '@highcharts/react/modules/Accessibility';
+// import { Chart, Palette, Tooltip } from '@highcharts/react';
+// import { PieSeries } from '@highcharts/react/series/Pie';
+// import { Accessibility } from '@highcharts/react/modules/Accessibility';
 
+import {
+  Pie,
+  PieChart,
+} from "recharts"
+
+import {
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart"
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar"
 import {
@@ -59,7 +72,7 @@ type TLogProxy = {
   request_count: number
   service: string
   status: number
-} 
+}
 
 type TLogProxyDetail = {
   level: string
@@ -200,51 +213,130 @@ const DetailLogProxy: FC<DetailLogProxyProps> = ({ row, dateBegin, dateEnd }) =>
   )
 }
 
-const ChartPieInfo = ({
-  data
-}: {
+// const ChartPieInfo = ({
+//   data
+// }: {
+//   data: Array<[string, number]>
+// }) => {
+
+//   return (
+//     <Chart title="" options={{
+//       chart: { height: 200, width: 400},
+//       credits: {enabled: false}
+//     }}>
+//       <Palette
+//         light={{
+//           backgroundColor: "var(--background)",
+//           neutralColor: "var(--foreground)",
+//           highlightColor: "var(--primary)",
+//         }}
+//         dark={{
+//           backgroundColor: "var(--background)",
+//           neutralColor: "var(--foreground)",
+//           highlightColor: "var(--primary)",
+//         }}
+//       />
+//       <Tooltip valueSuffix="%" />
+//       <PieSeries
+//         name="Allocation"
+//         data={data}
+//         options={{
+//           borderRadius: 8, // Rounded slice corners
+//           borderWidth: 3,
+//           innerSize: '60%', // Turning the pie into a donut
+//           // We can show multiple data labels per point
+//           dataLabels: [
+//             { format: '{point.name}' },
+//             {
+//               format: '{point.percentage:.0f}%',
+//               distance: '-15%', // Placing the label inside
+//               backgroundColor: 'contrast',
+//               style: { textOutline: 'none' }
+//             }
+//           ]
+//         }}
+//       />
+//       <Accessibility />
+//     </Chart>
+//   )
+// }
+type ChartPieInfoProps = {
   data: Array<[string, number]>
-}) => {
+}
+
+const ChartPieInfo = ({ data }: ChartPieInfoProps) => {
+  const chartData = data
+    .filter(([, value]) => Number.isFinite(value) && value > 0)
+    .map(([name, value]) => ({
+      name,
+      value,
+      fill: `var(--color-${name})`,
+    }))
+
+  const chartConfig = Object.fromEntries(
+    chartData.map((item, index) => [
+      item.name,
+      {
+        label: item.name,
+        color: `var(--chart-${(index % 5) + 1})`,
+      },
+    ])
+  ) satisfies ChartConfig
+
+  const normalizedData = chartData.map((item, index) => ({
+    ...item,
+    fill: `var(--chart-${(index % 5) + 1})`,
+  }))
+
+  if (normalizedData.length === 0) {
+    return (
+      <div className="flex h-50 items-center justify-center text-sm text-muted-foreground">
+        No data available
+      </div>
+    )
+  }
 
   return (
-    <Chart title="" options={{
-      chart: { height: 200, width: 400},
-      credits: {enabled: false}
-    }}>
-      <Palette
-        light={{
-          backgroundColor: "var(--background)",
-          neutralColor: "var(--foreground)",
-          highlightColor: "var(--primary)",
-        }}
-        dark={{
-          backgroundColor: "var(--background)",
-          neutralColor: "var(--foreground)",
-          highlightColor: "var(--primary)",
-        }}
-      />
-      <Tooltip valueSuffix="%" />
-      <PieSeries
-        name="Allocation"
-        data={data}
-        options={{
-          borderRadius: 8, // Rounded slice corners
-          borderWidth: 3,
-          innerSize: '60%', // Turning the pie into a donut
-          // We can show multiple data labels per point
-          dataLabels: [
-            { format: '{point.name}' },
-            {
-              format: '{point.percentage:.0f}%',
-              distance: '-15%', // Placing the label inside
-              backgroundColor: 'contrast',
-              style: { textOutline: 'none' }
-            }
-          ]
-        }}
-      />
-      <Accessibility />
-    </Chart>
+    <ChartContainer
+      config={chartConfig}
+      className="mx-auto h-50 w-full"
+    >
+      <PieChart>
+        <ChartTooltip
+          cursor={false}
+          content={
+            <ChartTooltipContent
+              hideLabel
+              formatter={(value, name) => (
+                <div className="flex items-center justify-between gap-4">
+                  <span>{name}</span>
+                  <span className="font-mono font-medium">
+                    {Number(value).toFixed(1)}%
+                  </span>
+                </div>
+              )}
+            />
+          }
+        />
+
+        <Pie
+          data={normalizedData}
+          dataKey="value"
+          nameKey="name"
+          innerRadius={55}
+          outerRadius={80}
+          paddingAngle={3}
+          cornerRadius={5}
+          strokeWidth={2}
+          stroke="var(--background)"
+        />
+
+        <ChartLegend
+          content={<ChartLegendContent nameKey="name" />}
+          verticalAlign="bottom"
+        />
+      </PieChart>
+    </ChartContainer>
   )
 }
 
@@ -306,10 +398,10 @@ const getDefaultDates = () => {
 
 export default function LogManagement() {
   const { begin, end } = getDefaultDates();
-  
-  const[openBegin, setOpenBegin] = useState(false); 
+
+  const[openBegin, setOpenBegin] = useState(false);
   const[dateBegin, setDateBegin] = useState<Date | undefined>(begin);
-  const[openEnd, setOpenEnd] = useState(false); 
+  const[openEnd, setOpenEnd] = useState(false);
   const[dateEnd, setDateEnd] = useState<Date | undefined>(end);
 
   const handleTimeBeginChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -367,13 +459,13 @@ export default function LogManagement() {
     (acc: any, item: any) => {
       const service = item.service || "unknown";
       const existing = acc.find(([name]: [string, number]) => name === service);
-      
+
       if (existing) {
         existing[1] += item.request_count;
       } else {
         acc.push([service, item.request_count]);
       }
-      
+
       return acc;
     },
     [] as Array<[string, number]>
@@ -485,7 +577,7 @@ export default function LogManagement() {
             </Popover>
           </div>
           <div className="flex-1 justify-center">
-            <ChartPieInfo data={dataChart} />
+            {dataChart && <ChartPieInfo data={dataChart} />}
           </div>
           {/* <Button type="button" variant="outline" onClick={() => {
             if (dateBegin && dateEnd) {

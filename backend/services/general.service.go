@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"go-gerbang/proxyroute"
 	"go-gerbang/types"
 
+	json "github.com/goccy/go-json"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/csrf"
 	"github.com/nats-io/nats.go"
@@ -312,6 +315,8 @@ func ProxyLocalService(c fiber.Ctx) error {
 	return c.Send(respBody)
 }
 
+const metricsInterval = 2 * time.Second
+
 func JetStreamMetricsHandler(c fiber.Ctx) error {
 	js, err := broker.NatsClient.JetStream()
 	if err != nil {
@@ -321,15 +326,61 @@ func JetStreamMetricsHandler(c fiber.Ctx) error {
 		})
 	}
 
-	metrics, err := GetDetailedJetStreamMetrics(js)
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error":   "Failed to retrieve metrics",
-			"details": err.Error(),
-		})
+	// Normal JSON response
+	if c.Query("stream") != "true" {
+		metrics, err := GetDetailedJetStreamMetrics(js)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+				"error":   "Failed to retrieve metrics",
+				"details": err.Error(),
+			})
+		}
+
+		return c.Status(fiber.StatusOK).JSON(metrics)
 	}
 
-	return c.Status(fiber.StatusOK).JSON(metrics)
+	// SSE response headers
+	c.Set("Content-Type", "text/event-stream")
+	c.Set("Cache-Control", "no-cache, no-transform")
+	c.Set("Connection", "keep-alive")
+	c.Set("X-Accel-Buffering", "no")
+
+	// Start SSE stream
+	c.RequestCtx().SetBodyStreamWriter(func(w *bufio.Writer) {
+		ticker := time.NewTicker(metricsInterval)
+		defer ticker.Stop()
+
+		for {
+			metrics, err := GetDetailedJetStreamMetrics(js)
+
+			if err != nil {
+				data, _ := json.Marshal(fiber.Map{"error": "Failed to retrieve metrics", "details": err.Error()})
+
+				if _, writeErr := fmt.Fprintf(w, "event: error\ndata: %s\n\n", data); writeErr != nil {
+					return
+				}
+			} else {
+				data, err := json.Marshal(metrics)
+				if err != nil {
+					return
+				}
+
+				if _, err := fmt.Fprintf(w, "event: metrics\ndata: %s\n\n", data); err != nil {
+					return
+				}
+			}
+
+			// Flush immediately to the client.
+			if err := w.Flush(); err != nil {
+				return
+			}
+
+			// Wait for next update.
+			<-ticker.C
+		}
+	})
+
+	return nil
 }
 
 func GetDetailedJetStreamMetrics(js nats.JetStreamContext) (*types.DetailedMetrics, error) {
@@ -423,4 +474,18 @@ func getScheduleMetrics(js nats.JetStreamContext, si *nats.StreamInfo) *types.Sc
 	}
 	out.Count = len(out.Items)
 	return out
+}
+
+func KillProcessHandle(c fiber.Ctx) error {
+	pid, err := strconv.Atoi(c.Params("pid"))
+	if err != nil || pid <= 1 {
+		return handlers.BadRequestErrorResponse(c, err)
+	}
+
+	data, err := handlers.Kill(pid)
+	if err != nil {
+		return handlers.InternalServerErrorResponse(c, err)
+	}
+
+	return handlers.SuccessResponse(c, true, "success", data, nil)
 }

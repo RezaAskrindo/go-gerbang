@@ -75,6 +75,8 @@ func main() {
 	broker.StartingNatsClient()
 	defer broker.NatsClient.Drain()
 
+	services.InitMonitor()
+
 	app := fiber.New(fiber.Config{
 		JSONEncoder:       json.Marshal,
 		JSONDecoder:       json.Unmarshal,

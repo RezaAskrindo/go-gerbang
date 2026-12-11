@@ -467,3 +467,34 @@ func MaxBodySize(max int) fiber.Handler {
 		return c.Next()
 	}
 }
+
+type KillResult struct {
+	PID     int    `json:"pid"`
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+}
+
+func Kill(pid int) (*KillResult, error) {
+	if pid <= 1 {
+		return nil, fmt.Errorf("invalid or protected PID: %d", pid)
+	}
+
+	if pid == os.Getpid() {
+		return nil, fmt.Errorf("cannot kill the server process")
+	}
+
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		return nil, fmt.Errorf("process %d not found: %w", pid, err)
+	}
+
+	if err := proc.Kill(); err != nil {
+		return nil, fmt.Errorf("failed to kill process %d: %w", pid, err)
+	}
+
+	return &KillResult{
+		PID:     pid,
+		Success: true,
+		Message: "Process terminated successfully",
+	}, nil
+}

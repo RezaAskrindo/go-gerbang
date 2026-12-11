@@ -56,7 +56,9 @@ export const SWRDashboardConfig: SWRConfiguration = {
 export function GetAuthSession() {
   // const { data, isLoading } = useSWR(`${BackendUrlBase}/api/v1/auth/get-session`, fetchSWR); // using Session
   const { data, isLoading } = useSWR(`${BackendUrlBase}/api/v1/auth/get-jwt-info`, fetchSWR, {
-    revalidateOnFocus: false
+    revalidateOnFocus: false,
+    revalidateIfStale: false,
+    revalidateOnReconnect: false
   });// using JWT
 
   return { data, isLoading };
@@ -72,7 +74,7 @@ export function useConfiguration(group: string, config_name?: string) {
   if (config_name) {
     url = `${BackendUrlBase}/Configuration/${group}?config_name=${config_name}`
   }
-  
+
   const { data, error, isLoading, mutate } = useSWR(url, fetchSWR)
   return {
     data,
@@ -87,7 +89,7 @@ export const useDeleteConfiguration = async (
   name: string
 ) => {
   const getCsrf = await FetchCsrfToken();
-  
+
   const res = await fetch(`${BackendUrlBase}/Configuration/${group}?config_name=${name}`, {
     method: "DELETE",
     credentials: "include",
@@ -95,10 +97,10 @@ export const useDeleteConfiguration = async (
   })
 
   if (!res.ok) throw new Error("Request failed");
-  
+
   const response = await res.json();
-  
+
   if (!response.status) throw new Error(response.message || "Failed to login");
-  
+
   return response;
 }
