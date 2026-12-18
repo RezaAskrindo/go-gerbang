@@ -182,7 +182,7 @@ export default function AppLogin({
               FooterLogin={FooterLogin}
               ResetPasswordForm={ResetPasswordForm}
             />
-            <div>
+            <div className="flex justify-center items-center pt-6 text-sm font-semibold">
               App Version: { version }
             </div>
           </div>

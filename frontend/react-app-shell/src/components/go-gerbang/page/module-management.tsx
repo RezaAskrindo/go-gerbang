@@ -1,4 +1,4 @@
-import { lazy, useEffect, useState } from "react";
+import { lazy, useEffect, useRef, useState } from "react";
 import { Ban, Check, CheckCircle, EllipsisVertical, Files, Loader, Plus, Save, X } from "lucide-react";
 import { useDropzone, type FileWithPath } from 'react-dropzone';
 import { toast } from "sonner";
@@ -79,6 +79,14 @@ const formSchema = z.object({
   use_s3: z.boolean().optional(),
 })
 
+const configS3 = {
+  // access_key: "K5C9MOVDVOJMJ1ZMCIKH",
+  // secret_key: "S02M0rtfIyFnJESZrTOoaGw4gmwRxDOIboQg4N6Z",
+  region: "us-east-1",
+  endpoint: "s3.nevaobjects.id",
+  bucket: "mfe",
+};
+
 function FormModule({
   openDialog,
   setOpenDialog,
@@ -93,6 +101,7 @@ function FormModule({
   moduleType?: string
 }) {
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -143,147 +152,172 @@ function FormModule({
   });
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
-    if (droppedFiles.length === 0 && !data) {
-      alert("Please select a file or folder");
-      return;
-    }
-
-    if (loading) return;
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
 
-    if (data && values.module_name) {
-      await useDeleteConfiguration("MODULE_CONFIG", values.module_name);
-    }
+    try {
+      let urlExec = `${BackendUrlBase}/Configuration`;
 
-    let payload = [
-      {
-        idConfiguration: undefined,
-        configurationGroup: "MODULE_CONFIG",
-        configurationName: values.module_name,
-        configurationKey: "module_name",
-        configurationValue: values.module_name,
-        configurationIndex: indexData,
-      },
-      {
-        idConfiguration: undefined,
-        configurationGroup: "MODULE_CONFIG",
-        configurationName: values.module_name,
-        configurationKey: "module_type",
-        configurationValue: values.module_type,
-        configurationIndex: indexData,
-      },
-      {
-        idConfiguration: undefined,
-        configurationGroup: "MODULE_CONFIG",
-        configurationName: values.module_name,
-        configurationKey: "location",
-        configurationValue: values.location,
-        configurationIndex: indexData,
-      },
-    ];
+      let skipUpdateData = false;
+      let skipUploadData = droppedFiles.length === 0;
+      if (data) {
+        urlExec = urlExec + `?deleteOld=true&group=MODULE_CONFIG&name=${data.module_name}`
 
-    let encodedConfig: string | null = null;
-    if (values.use_s3) {
-      const config = {
-        access_key: "K5C9MOVDVOJMJ1ZMCIKH",
-        secret_key: "S02M0rtfIyFnJESZrTOoaGw4gmwRxDOIboQg4N6Z",
-        region: "us-east-1",
-        endpoint: "s3.nevaobjects.id",
-        bucket: "mfe",
-      };
+        const fieldsToCompare = ["module_type", "module_name", "location", "execution", "desist", "url"] as const;
+        const hasChanges = fieldsToCompare.some(
+          (key) => data[key] !== values[key]
+        );
 
-      const bytes = new TextEncoder().encode(JSON.stringify(config));
-
-      encodedConfig = btoa(String.fromCharCode(...bytes));
-
-      payload = payload.concat([
-        {
-          idConfiguration: undefined,
-          configurationGroup: "MODULE_CONFIG",
-          configurationName: values.module_name,
-          configurationKey: "s3_config",
-          configurationValue: encodedConfig,
-          configurationIndex: indexData,
-        }
-      ])
-    }
-
-    if (values.execution && values.desist && values.url) {
-      payload = payload.concat([
-        {
-          idConfiguration: undefined,
-          configurationGroup: "MODULE_CONFIG",
-          configurationName: values.module_name,
-          configurationKey: "execution",
-          configurationValue: values.execution,
-          configurationIndex: indexData,
-        },
-        {
-          idConfiguration: undefined,
-          configurationGroup: "MODULE_CONFIG",
-          configurationName: values.module_name,
-          configurationKey: "desist",
-          configurationValue: values.desist,
-          configurationIndex: indexData,
-        },
-        {
-          idConfiguration: undefined,
-          configurationGroup: "MODULE_CONFIG",
-          configurationName: values.module_name,
-          configurationKey: "url",
-          configurationValue: values.url,
-          configurationIndex: indexData,
-        },
-      ]);
-    }
-
-    const getCsrf = await FetchCsrfToken();
-
-    const res = await fetch(`${BackendUrlBase}/Configuration`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json", "X-SGCsrf-Token": getCsrf },
-      body: JSON.stringify(payload),
-    })
-
-    const response = await res.json();
-
-    if (response.status && droppedFiles.length) {
-      // const getNewCsrf = await FetchCsrfToken();
-
-      const uploadData = new FormData();
-      if (values.use_s3 && encodedConfig) {
-        uploadData.append("s3_config", encodedConfig);
+        skipUpdateData = !hasChanges;
       }
-      uploadData.append("file-location", values.location); // don't change file-location
-      droppedFiles.forEach(file => {
-        uploadData.append("files", file, file.relativePath || file.name);
+
+      if (skipUpdateData && skipUploadData) {
+        toast.info("Tidak ada perubahan");
+        setOpenDialog(false);
+        return;
+      }
+
+      let payload = [
+        {
+          idConfiguration: undefined,
+          configurationGroup: "MODULE_CONFIG",
+          configurationName: values.module_name,
+          configurationKey: "module_name",
+          configurationValue: values.module_name,
+          configurationIndex: indexData,
+        },
+        {
+          idConfiguration: undefined,
+          configurationGroup: "MODULE_CONFIG",
+          configurationName: values.module_name,
+          configurationKey: "module_type",
+          configurationValue: values.module_type,
+          configurationIndex: indexData,
+        },
+        {
+          idConfiguration: undefined,
+          configurationGroup: "MODULE_CONFIG",
+          configurationName: values.module_name,
+          configurationKey: "location",
+          configurationValue: values.location,
+          configurationIndex: indexData,
+        },
+      ];
+
+      let encodedConfig: string | null = null;
+      if (values.use_s3) {
+        const bytes = new TextEncoder().encode(JSON.stringify(configS3));
+        encodedConfig = btoa(String.fromCharCode(...bytes));
+
+        payload = payload.concat([
+          {
+            idConfiguration: undefined,
+            configurationGroup: "MODULE_CONFIG",
+            configurationName: values.module_name,
+            configurationKey: "s3_config",
+            configurationValue: encodedConfig,
+            configurationIndex: indexData,
+          }
+        ])
+      }
+
+      if (values.execution && values.desist && values.url) {
+        payload = payload.concat([
+          {
+            idConfiguration: undefined,
+            configurationGroup: "MODULE_CONFIG",
+            configurationName: values.module_name,
+            configurationKey: "execution",
+            configurationValue: values.execution,
+            configurationIndex: indexData,
+          },
+          {
+            idConfiguration: undefined,
+            configurationGroup: "MODULE_CONFIG",
+            configurationName: values.module_name,
+            configurationKey: "desist",
+            configurationValue: values.desist,
+            configurationIndex: indexData,
+          },
+          {
+            idConfiguration: undefined,
+            configurationGroup: "MODULE_CONFIG",
+            configurationName: values.module_name,
+            configurationKey: "url",
+            configurationValue: values.url,
+            configurationIndex: indexData,
+          },
+        ]);
+      }
+
+      let response;
+      if (!skipUpdateData) {
+        const getCsrf = await FetchCsrfToken();
+        const res = await fetch(urlExec, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json", "X-SGCsrf-Token": getCsrf },
+          body: JSON.stringify(payload),
+        })
+        if (!res.ok) {
+          throw new Error(`HTTP Error: ${res.status}`);
+        }
+
+        response = await res.json();
+      }
+
+      if (!skipUploadData) {
+        await UploadFile(values);
+      }
+
+      toast.success(response?.message || "Berhasil Update");
+      setOpenDialog(false);
+    } catch (error) {
+      console.error(error);
+      toast.error("Gagal Update");
+    } finally {
+      submittingRef.current = false;
+      setLoading(false);
+    }
+  }
+
+  async function UploadFile(values: any) {
+    const uploadData = new FormData();
+    if (values.use_s3) {
+      const bytes = new TextEncoder().encode(JSON.stringify(configS3));
+      const encodedConfig = btoa(String.fromCharCode(...bytes));
+      uploadData.append("s3_config", encodedConfig);
+    }
+    uploadData.append("file-location", values.location); // DON'T CHANGE file-location FOR BACKEND !!!!
+    droppedFiles.forEach(file => {
+      uploadData.append("files", file, file.relativePath || file.name);
+    });
+
+    try {
+      const getCsrf = await FetchCsrfToken();
+      const uploadResponse = await fetch(`${BackendUrlBase}/upload-file`, {
+        method: "POST",
+        body: uploadData,
+        credentials: "include",
+        headers: { "X-SGCsrf-Token": getCsrf },
       });
 
-      try {
-        const uploadResponse = await fetch(`${BackendUrlBase}/upload-file`, {
-          method: "POST",
-          body: uploadData,
-          // credentials: "include",
-          // headers: { "X-SGCsrf-Token": getCsrf },
-        });
-
-        const result = await uploadResponse.json();
-        if (!uploadResponse.ok) throw new Error(result.message || "Upload failed");
-        setDroppedFiles([]);
-        // toast.success(result.message || "Upload successful");
-        toast.success("Succes Save Module");
-        // TODO: reset form or show success
-      } catch (err) {
-        console.error("Upload error:", err);
-        const errorMessage = err instanceof Error ? err.message : "Unknown error";
-        // alert("Upload failed: " + errorMessage);
-        toast.error("Upload failed: " + errorMessage);
-      }
+      const result = await uploadResponse.json();
+      if (!uploadResponse.ok) throw new Error(result.message || "Upload failed");
+      setDroppedFiles([]);
+      // toast.success(result.message || "Upload successful");
+      toast.success("Succes Save Module");
+      // TODO: reset form or show success
+    } catch (err) {
+      console.error("Upload error:", err);
+      const errorMessage = err instanceof Error ? err.message : "Unknown error";
+      // alert("Upload failed: " + errorMessage);
+      toast.error("Upload failed: " + errorMessage);
+    } finally {
+      setLoading(false);
+      setOpenDialog(false);
     }
-
-    setLoading(false);
-    setOpenDialog(false);
   }
 
   return (
@@ -320,7 +354,7 @@ function FormModule({
                 <FormItem className="flex flex-row justify-between">
                   <FormLabel>S3 Object?</FormLabel>
                   <FormControl>
-                    <Switch name={field.name} checked={field.value} onCheckedChange={field.onChange} />
+                    <Switch name={field.name} checked={field.value} onCheckedChange={field.onChange} disabled={!!data && field.value} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

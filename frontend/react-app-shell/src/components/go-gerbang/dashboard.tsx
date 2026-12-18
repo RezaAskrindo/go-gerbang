@@ -24,29 +24,18 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   Check,
   GripVerticalIcon,
-  RefreshCcw,
+  // RefreshCcw,
   Trash2,
   X
 } from "lucide-react";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardAction,
   CardContent,
   CardDescription,
-  CardFooter,
+  // CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
@@ -72,115 +61,117 @@ const MonitorDashboard = lazy(() => import("./monitor-dashboard"));
 const MonitorInfo = lazy(() => import("./monitor-info"));
 
 type InfoDataType = {
-  auth_protection: boolean
-  csrf_protection: boolean
-  session_protection: boolean
-  path: string
-  rbac_protection: boolean
   service: string
-  status?: boolean
+  path: string
   url: string
+  auth_protection: boolean
+  session_protection: boolean
+  csrf_protection: boolean
+  status: boolean
+  limit_body_size?: boolean
+  raw: boolean
+  preserve_host: boolean
 }
 
-const CircuitBreaker = () => {
-  const { data: circuitData } = useSWR(`${BackendUrlBase}/metrics/circuit`, fetchSWR, {
-    refreshInterval: 60000
-  });
+// const CircuitBreaker = () => {
+//   const { data: circuitData } = useSWR(`${BackendUrlBase}/metrics/circuit`, fetchSWR, {
+//     refreshInterval: 60000
+//   });
 
-  const [open, setOpen] = useState(false);
+//   const [open, setOpen] = useState(false);
 
-  const lastUpdate = circuitData?.lastStateChange ? new Date(circuitData?.lastStateChange).toLocaleString() : null;
+//   const lastUpdate = circuitData?.lastStateChange ? new Date(circuitData?.lastStateChange).toLocaleString() : null;
 
-  const handleRestart = async () => {
-    toast.promise(
-      (async () => {
-        const getCsrf = await FetchCsrfToken();
+//   const handleRestart = async () => {
+//     toast.promise(
+//       (async () => {
+//         const getCsrf = await FetchCsrfToken();
 
-        const res = await fetch(`${BackendUrlBase}/restart`, {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            "X-SGCsrf-Token": getCsrf
-          },
-        });
+//         const res = await fetch(`${BackendUrlBase}/restart`, {
+//           method: "POST",
+//           credentials: "include",
+//           headers: {
+//             "Content-Type": "application/json",
+//             "X-SGCsrf-Token": getCsrf
+//           },
+//         });
 
-        if (!res.ok) throw new Error("Request failed");
-        const data = await res.json();
-        if (!data.status) throw new Error(data.message || "Failed to login");
-        return data;
-      })(),
-      {
-        loading: "Waiting...",
-        success: () => {
-          setTimeout(() => {
-            window.location.reload();
-          }, 5000);
-          return "Success"
-        },
-        error: (err) => {
-          return err.message || "Failed"
-        },
-      }
-    )
-  }
+//         if (!res.ok) throw new Error("Request failed");
+//         const data = await res.json();
+//         if (!data.status) throw new Error(data.message || "Failed to login");
+//         return data;
+//       })(),
+//       {
+//         loading: "Waiting...",
+//         success: () => {
+//           setTimeout(() => {
+//             window.location.reload();
+//           }, 5000);
+//           return "Success"
+//         },
+//         error: (err) => {
+//           return err.message || "Failed"
+//         },
+//       }
+//     )
+//   }
 
-  return (
-    <Card className="gap-3">
-      <CardHeader>
-        <CardDescription>TOTAL Request</CardDescription>
-        <CardTitle className="text-2xl font-bold tabular-nums @[250px]/card:text-3xl">
-          {circuitData?.totalRequests?.toLocaleString()}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <div>Success:</div>
-          <div className="font-bold">{circuitData?.successThreshold}</div>
-        </div>
-        <div className="flex items-center justify-between">
-          <div>Success On Failed:</div>
-          <div>{circuitData?.successes}</div>
-        </div>
-        <div className="flex items-center justify-between">
-          <div>Failures:</div>
-          <div className="font-bold">{circuitData?.failures}</div>
-        </div>
-        <div className="flex items-center justify-between">
-          <div>Failures Threshold:</div>
-          <div>{circuitData?.failureThreshold}</div>
-        </div>
-        <div className="flex items-center justify-between">
-          <div>Rejected:</div>
-          <div className="font-bold">{circuitData?.rejectedRequests}</div>
-        </div>
-      </CardContent>
-      <CardFooter className="flex flex-col gap-2">
-        <div className="text-muted-foreground font-semibold">Last Update: {lastUpdate}</div>
-        <AlertDialog open={open} onOpenChange={setOpen}>
-          <AlertDialogTrigger asChild>
-            <Button className="w-full" variant="destructive">
-              <RefreshCcw />
-              Restart GATEWAY
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
-              <AlertDialogDescription>
-                This action will restart the gateway services. All services will stop temporarily and may cause downtime.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogAction>Cancel</AlertDialogAction>
-              <AlertDialogCancel onClick={handleRestart}>Agree</AlertDialogCancel>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </CardFooter>
-    </Card>
-  )
-}
+//   return (
+//     <Card className="gap-3">
+//       <CardHeader>
+//         <CardDescription>TOTAL Request</CardDescription>
+//         <CardTitle className="text-2xl font-bold tabular-nums @[250px]/card:text-3xl">
+//           {circuitData?.totalRequests?.toLocaleString()}
+//         </CardTitle>
+//       </CardHeader>
+//       <CardContent className="flex flex-col gap-2">
+//         <div className="flex items-center justify-between">
+//           <div>Success:</div>
+//           <div className="font-bold">{circuitData?.successThreshold}</div>
+//         </div>
+//         <div className="flex items-center justify-between">
+//           <div>Success On Failed:</div>
+//           <div>{circuitData?.successes}</div>
+//         </div>
+//         <div className="flex items-center justify-between">
+//           <div>Failures:</div>
+//           <div className="font-bold">{circuitData?.failures}</div>
+//         </div>
+//         <div className="flex items-center justify-between">
+//           <div>Failures Threshold:</div>
+//           <div>{circuitData?.failureThreshold}</div>
+//         </div>
+//         <div className="flex items-center justify-between">
+//           <div>Rejected:</div>
+//           <div className="font-bold">{circuitData?.rejectedRequests}</div>
+//         </div>
+//       </CardContent>
+//       <CardFooter className="flex flex-col gap-2">
+//         <div className="text-muted-foreground font-semibold">Last Update: {lastUpdate}</div>
+//         <AlertDialog open={open} onOpenChange={setOpen}>
+//           <AlertDialogTrigger asChild>
+//             <Button className="w-full" variant="destructive">
+//               <RefreshCcw />
+//               Restart GATEWAY
+//             </Button>
+//           </AlertDialogTrigger>
+//           <AlertDialogContent>
+//             <AlertDialogHeader>
+//               <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+//               <AlertDialogDescription>
+//                 This action will restart the gateway services. All services will stop temporarily and may cause downtime.
+//               </AlertDialogDescription>
+//             </AlertDialogHeader>
+//             <AlertDialogFooter>
+//               <AlertDialogAction>Cancel</AlertDialogAction>
+//               <AlertDialogCancel onClick={handleRestart}>Agree</AlertDialogCancel>
+//             </AlertDialogFooter>
+//           </AlertDialogContent>
+//         </AlertDialog>
+//       </CardFooter>
+//     </Card>
+//   )
+// }
 
 type EditableInfoData = InfoDataType & {
   _dndId: string;
@@ -293,10 +284,12 @@ const ServicesInfo = () => {
         csrf_protection: false,
         session_protection: false,
         path: "",
-        rbac_protection: false,
         service: "",
         status: false,
         url: "",
+        limit_body_size: false,
+        raw: false,
+        preserve_host: false,
       },
     ]);
   };
@@ -396,31 +389,26 @@ const ServicesInfo = () => {
         </CardAction>
       </CardHeader>
       <CardContent>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead rowSpan={2} className="w-12.5">Status</TableHead>
-              <TableHead rowSpan={2} className="w-25">Service</TableHead>
-              <TableHead rowSpan={2}>Path</TableHead>
-              <TableHead rowSpan={2}>URL</TableHead>
-              <TableHead colSpan={4} className="text-center w-50">Middleware</TableHead>
-            </TableRow>
-            <TableRow>
-              <TableHead className="text-center">CSRF</TableHead>
-              <TableHead className="text-center">Auth</TableHead>
-              <TableHead className="text-center">Session</TableHead>
-            </TableRow>
-          </TableHeader>
-
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handleDragEnd}
-          >
-            <SortableContext
-              items={edit ? listInfoData.map((item) => item._dndId) : []}
-              strategy={verticalListSortingStrategy}
-            >
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead rowSpan={2} className="w-12.5">Status</TableHead>
+                <TableHead rowSpan={2} className="w-25">Service</TableHead>
+                <TableHead rowSpan={2}>Path</TableHead>
+                <TableHead rowSpan={2}>URL</TableHead>
+                <TableHead colSpan={4} className="text-center w-50">Middleware</TableHead>
+              </TableRow>
+              <TableRow>
+                <TableHead className="text-center">CSRF</TableHead>
+                <TableHead className="text-center">Auth</TableHead>
+                <TableHead className="text-center">Session</TableHead>
+                <TableHead className="text-center">Body Size</TableHead>
+                <TableHead className="text-center">Raw</TableHead>
+                <TableHead className="text-center">Preserve Host</TableHead>
+              </TableRow>
+            </TableHeader>
+            <SortableContext items={edit ? listInfoData.map((item) => item._dndId) : []} strategy={verticalListSortingStrategy}>
               <TableBody>
                 {isLoading ? (
                   <TableRow>
@@ -441,136 +429,67 @@ const ServicesInfo = () => {
                           {edit ? (
                             <div className="flex items-center gap-1">
                               {dragHandle}
-
-                              <Button
-                                variant="destructive"
-                                size="icon"
-                                onClick={() => handleDelete(index)}
-                              >
+                              <Button variant="destructive" size="icon" onClick={() => handleDelete(index)}>
                                 <Trash2 />
                               </Button>
                             </div>
-                          ) : el.status ? (
-                            <Button className="bg-green-600 h-5" size="sm">
-                              live
-                            </Button>
-                          ) : (
-                            <Button variant="destructive" className="h-5" size="sm">
-                              off
-                            </Button>
-                          )}
+                          ) : el.status ? <Button className="bg-green-600 h-5" size="sm">live</Button> : <Button variant="destructive" className="h-5" size="sm">off</Button>}
                         </TableCell>
-
+                        <TableCell>
+                          {edit ? <Input value={el.service} onChange={(e) => handleProtectionChange("service", e.target.value, index)} /> : el.service}
+                        </TableCell>
+                        <TableCell>
+                          {edit ? <Input value={el.path} onChange={(e) => handleProtectionChange("path", e.target.value, index) } /> : <a href={`${BackendUrlBase}${el.path}`} className="underline text-blue-700 dark:text-blue-400" target="_blank" rel="noreferrer">{el.path}</a>}
+                        </TableCell>
                         <TableCell>
                           {edit ? (
-                            <Input
-                              value={el.service}
-                              onChange={(e) =>
-                                handleProtectionChange("service", e.target.value, index)
-                              }
-                            />
-                          ) : (
-                            el.service
-                          )}
-                        </TableCell>
-
-                        <TableCell>
-                          {edit ? (
-                            <Input
-                              value={el.path}
-                              onChange={(e) =>
-                                handleProtectionChange("path", e.target.value, index)
-                              }
-                            />
-                          ) : (
-                            <a
-                              href={`${BackendUrlBase}${el.path}`}
-                              className="underline text-blue-700 dark:text-blue-400"
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {el.path}
-                            </a>
-                          )}
-                        </TableCell>
-
-                        <TableCell>
-                          {edit ? (
-                            <Input
-                              value={el.url}
-                              onChange={(e) =>
-                                handleProtectionChange("url", e.target.value, index)
-                              }
+                            <Input  value={el.url}  onChange={(e) => handleProtectionChange("url", e.target.value, index)}
                             />
                           ) : (
                             el.url
                           )}
                         </TableCell>
-
-                        {/* CSRF */}
                         <TableCell>
                           {edit ? (
                             <div className="flex justify-center">
-                              <Switch
-                                checked={el.csrf_protection}
-                                onCheckedChange={(checked) =>
-                                  handleProtectionChange(
-                                    "csrf_protection",
-                                    checked,
-                                    index
-                                  )
-                                }
-                              />
+                              <Switch checked={el.csrf_protection} onCheckedChange={(checked) => handleProtectionChange("csrf_protection", checked, index)} />
                             </div>
-                          ) : el.csrf_protection ? (
-                            <Check className="text-green-500 mx-auto size-5" />
-                          ) : (
-                            <X className="text-red-500 mx-auto size-5" />
-                          )}
+                          ) : el.csrf_protection ? <Check className="text-green-500 mx-auto size-5" /> : <X className="text-red-500 mx-auto size-5" />}
                         </TableCell>
-
-                        {/* Auth */}
                         <TableCell>
                           {edit ? (
                             <div className="flex justify-center">
-                              <Switch
-                                checked={el.auth_protection}
-                                onCheckedChange={(checked) =>
-                                  handleProtectionChange(
-                                    "auth_protection",
-                                    checked,
-                                    index
-                                  )
-                                }
-                              />
+                              <Switch checked={el.auth_protection} onCheckedChange={(checked) => handleProtectionChange("auth_protection", checked, index)} />
                             </div>
-                          ) : el.auth_protection ? (
-                            <Check className="text-green-500 mx-auto size-5" />
-                          ) : (
-                            <X className="text-red-500 mx-auto size-5" />
-                          )}
+                          ) : el.auth_protection ? <Check className="text-green-500 mx-auto size-5" /> : <X className="text-red-500 mx-auto size-5" />}
                         </TableCell>
-
-                        {/* Session */}
                         <TableCell>
                           {edit ? (
                             <div className="flex justify-center">
-                              <Switch
-                                checked={el.session_protection}
-                                onCheckedChange={(checked) =>
-                                  handleProtectionChange(
-                                    "session_protection",
-                                    checked,
-                                    index
-                                  )
-                                }
-                              />
+                              <Switch checked={el.session_protection} onCheckedChange={(checked) => handleProtectionChange("session_protection", checked, index)} />
                             </div>
-                          ) : el.session_protection ? (
-                            <Check className="text-green-500 mx-auto size-5" />
-                          ) : (
-                            <X className="text-red-500 mx-auto size-5" />
-                          )}
+                          ) : el.session_protection ? <Check className="text-green-500 mx-auto size-5" /> : <X className="text-red-500 mx-auto size-5" />}
+                        </TableCell>
+                        <TableCell>
+                          {edit ? (
+                            <div className="flex justify-center">
+                              <Switch checked={el.limit_body_size} onCheckedChange={(checked) => handleProtectionChange("limit_body_size", checked, index)} />
+                            </div>
+                          ) : el.limit_body_size ? <Check className="text-green-500 mx-auto size-5" /> : <X className="text-red-500 mx-auto size-5" />}
+                        </TableCell>
+                        <TableCell>
+                          {edit ? (
+                            <div className="flex justify-center">
+                              <Switch checked={el.raw} onCheckedChange={(checked) => handleProtectionChange("raw", checked, index)} />
+                            </div>
+                          ) : el.raw ? <Check className="text-green-500 mx-auto size-5" /> : <X className="text-red-500 mx-auto size-5" />}
+                        </TableCell>
+                        <TableCell>
+                          {edit ? (
+                            <div className="flex justify-center">
+                              <Switch checked={el.preserve_host} onCheckedChange={(checked) => handleProtectionChange("preserve_host", checked, index)} />
+                            </div>
+                          ) : el.preserve_host ? <Check className="text-green-500 mx-auto size-5" /> : <X className="text-red-500 mx-auto size-5" />}
                         </TableCell>
                       </>
                     );
@@ -594,8 +513,8 @@ const ServicesInfo = () => {
                 )}
               </TableBody>
             </SortableContext>
-          </DndContext>
-        </Table>
+          </Table>
+        </DndContext>
         {edit && (
           <div className="flex flex-row gap-2 mt-2">
             <Button variant="outline" onClick={handleAdd}>Add</Button>
@@ -629,15 +548,14 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
-      <div className="col-span-4 lg:col-span-1">
+
+      {/*<div className="col-span-4 lg:col-span-1">
         <CircuitBreaker />
-      </div>
-      <div className="col-span-4 lg:col-span-3">
+      </div>*/}
+      <div className="col-span-4">
         <ServicesInfo />
       </div>
 
-      <div className="col-span-4">
-      </div>
     </div>
   )
 }
