@@ -4,8 +4,12 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"os"
+	"runtime"
 	"sort"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	json "github.com/goccy/go-json"
@@ -19,6 +23,7 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 )
 
+// Public JSON structures are intentionally kept compatible with the existing API.
 type Collection struct {
 	Partial bool     `json:"partial"`
 	Errors  []string `json:"errors"`
@@ -30,12 +35,12 @@ type MetricError struct {
 }
 
 func (e *MetricError) Add(name string, err error) {
-	if err == nil {
+	if e == nil || err == nil {
 		return
 	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.Errors = append(e.Errors, name+": "+err.Error())
+	e.mu.Unlock()
 }
 
 type CPUStats struct {
@@ -122,12 +127,76 @@ type OSStats struct {
 	Conns    int     `json:"conns"`
 }
 
+const (
+	fastEvery    = 2 * time.Second
+	diskEvery    = 30 * time.Second
+	partsEvery   = 10 * time.Minute
+	connsEvery   = 30 * time.Second
+	activeWindow = 60 * time.Second
+	topProcs     = 50
+	detailProcs  = 10
+)
+
+type staticInfo struct {
+	Hostname, OS, Platform, PlatformVersion string
+	BootTime                                uint64
+	Cores                                   int
+}
+
+type netPrev struct {
+	recv uint64
+	sent uint64
+}
+
+type processCPUSample struct {
+	createdAt    int64
+	totalSeconds float64
+	sampledAt    time.Time
+}
+
+type slowCache struct {
+	partsAt       time.Time
+	disksAt       time.Time
+	connsAt       time.Time
+	procsAt       time.Time // last successful process collection
+	procAttemptAt time.Time // last process collection attempt
+
+	parts     []disk.PartitionStat
+	disks     []DiskStats
+	conns     int
+	procs     []ProcessStats
+	procTotal int
+}
+
+type processCandidate struct {
+	stat ProcessStats
+	proc *process.Process
+}
+
 type Monitor struct {
-	mu          sync.RWMutex
-	latest      Response
-	ready       bool
-	previousNet map[string]gonet.IOCountersStat
-	previousAt  time.Time
+	// collectMu serializes Collect calls because the caches below are mutable.
+	collectMu sync.Mutex
+	startOnce sync.Once
+
+	static   staticInfo
+	staticOK bool
+	prevNet  map[string]netPrev
+	prevAt   time.Time
+	slow     slowCache
+
+	// CPU samples are keyed by PID and retain the timestamp of the last successful
+	// sample for that PID. This avoids dividing by the most recent global attempt
+	// interval when a process temporarily falls outside the Top 50.
+	procCPUSamples map[int32]processCPUSample
+
+	lastSeen atomic.Int64
+
+	mu         sync.Mutex
+	latest     Response
+	payload    []byte
+	payloadSeq uint64
+	seq        uint64
+	ready      bool
 }
 
 var (
@@ -135,293 +204,541 @@ var (
 	once    sync.Once
 )
 
+// InitMonitor preserves the original initialization entry point.
 func InitMonitor() {
-	once.Do(func() {
-		monitor = NewMonitor()
-		go monitor.Start(context.Background(), 2*time.Second)
-	})
+	_ = GetMonitor()
 }
 
+// GetMonitor lazily initializes the singleton and synchronizes concurrent callers.
 func GetMonitor() *Monitor {
+	once.Do(func() {
+		monitor = NewMonitor()
+		go monitor.Start(context.Background(), fastEvery)
+	})
 	return monitor
 }
 
 func NewMonitor() *Monitor {
-	return &Monitor{}
+	return &Monitor{
+		prevNet:        make(map[string]netPrev),
+		procCPUSamples: make(map[int32]processCPUSample),
+		slow: slowCache{
+			parts: make([]disk.PartitionStat, 0),
+			disks: make([]DiskStats, 0),
+			procs: make([]ProcessStats, 0),
+		},
+	}
 }
 
+func (m *Monitor) touch() {
+	m.lastSeen.Store(time.Now().UnixNano())
+}
+
+func (m *Monitor) active(now time.Time) bool {
+	last := m.lastSeen.Load()
+	return last > 0 && now.UnixNano()-last < int64(activeWindow)
+}
+
+func processCollectionInterval() time.Duration {
+	switch runtime.GOOS {
+	case "windows":
+		return 180 * time.Second
+	case "darwin":
+		return 90 * time.Second
+	default: // Linux
+		return 60 * time.Second
+	}
+}
+
+// Collect creates a new snapshot. It is serialized to protect internal caches,
+// including when callers invoke Collect directly instead of using Start only.
 func (m *Monitor) Collect(ctx context.Context) Response {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	m.collectMu.Lock()
+	defer m.collectMu.Unlock()
+
 	errs := &MetricError{}
+	now := time.Now()
 
-	result := VPSMetrics{
-		Disk:      []DiskStats{},
-		Network:   []NetworkStats{},
-		Processes: []ProcessStats{},
+	if !m.staticOK {
+		m.loadStatic(ctx, errs)
 	}
 
-	// Host information
-	info, err := host.InfoWithContext(ctx)
-	errs.Add("host", err)
+	res := VPSMetrics{
+		Hostname:        m.static.Hostname,
+		OS:              m.static.OS,
+		Platform:        m.static.Platform,
+		PlatformVersion: m.static.PlatformVersion,
+		Disk:            make([]DiskStats, 0),
+		Network:         make([]NetworkStats, 0),
+		Processes:       make([]ProcessStats, 0),
+	}
+	res.CPU.Cores = m.static.Cores
 
-	if err == nil {
-		result.Hostname = info.Hostname
-		result.OS = info.OS
-		result.Platform = info.Platform
-		result.PlatformVersion = info.PlatformVersion
-		result.UptimeSeconds = info.Uptime
+	if m.static.BootTime > 0 && uint64(now.Unix()) > m.static.BootTime {
+		res.UptimeSeconds = uint64(now.Unix()) - m.static.BootTime
 	}
 
-	// CPU
-	cpuUsage, err := cpu.PercentWithContext(ctx, 0, false)
-	errs.Add("cpu", err)
-
-	if err == nil && len(cpuUsage) > 0 {
-		result.CPU.UsagePercent = cpuUsage[0]
+	// Fast tier: CPU, memory/swap, and network counters.
+	if perCore, err := cpu.PercentWithContext(ctx, 0, true); err != nil {
+		errs.Add("cpu", err)
+	} else if len(perCore) > 0 {
+		sum := 0.0
+		for _, value := range perCore {
+			sum += value
+		}
+		res.CPU.PerCore = perCore
+		res.CPU.UsagePercent = sum / float64(len(perCore))
+		if res.CPU.Cores == 0 {
+			res.CPU.Cores = len(perCore)
+		}
 	}
 
-	perCore, err := cpu.PercentWithContext(ctx, 0, true)
-	errs.Add("cpu_per_core", err)
-
-	if err == nil {
-		result.CPU.PerCore = perCore
-	}
-
-	count, err := cpu.CountsWithContext(ctx, true)
-	errs.Add("cpu_count", err)
-	if err == nil {
-		result.CPU.Cores = count
-	}
-
-	// Memory
-	vm, err := mem.VirtualMemoryWithContext(ctx)
-	errs.Add("memory", err)
-
-	if err == nil {
-		result.Memory = MemoryStats{
+	if vm, err := mem.VirtualMemoryWithContext(ctx); err != nil {
+		errs.Add("memory", err)
+	} else {
+		res.Memory = MemoryStats{
 			UsedBytes:      vm.Used,
 			TotalBytes:     vm.Total,
 			AvailableBytes: vm.Available,
 			UsedPercent:    vm.UsedPercent,
 		}
-	}
 
-	// Swap
-	sw, err := mem.SwapMemoryWithContext(ctx)
-	errs.Add("swap", err)
+		swapTotal, swapFree := vm.SwapTotal, vm.SwapFree
+		if swapTotal == 0 && runtime.GOOS != "linux" {
+			if swap, err := mem.SwapMemoryWithContext(ctx); err != nil {
+				errs.Add("swap", err)
+			} else {
+				swapTotal, swapFree = swap.Total, swap.Free
+			}
+		}
 
-	if err == nil {
-		result.Swap = SwapStats{
-			UsedBytes:   sw.Used,
-			TotalBytes:  sw.Total,
-			UsedPercent: sw.UsedPercent,
+		var swapUsed uint64
+		if swapTotal > swapFree {
+			swapUsed = swapTotal - swapFree
+		}
+		var swapPercent float64
+		if swapTotal > 0 {
+			swapPercent = float64(swapUsed) / float64(swapTotal) * 100
+		}
+		res.Swap = SwapStats{
+			UsedBytes:   swapUsed,
+			TotalBytes:  swapTotal,
+			UsedPercent: swapPercent,
 		}
 	}
 
-	// Disk
-	partitions, err := disk.PartitionsWithContext(ctx, false)
-	errs.Add("disk_partitions", err)
-
-	for _, partition := range partitions {
-		usage, err := disk.UsageWithContext(ctx, partition.Mountpoint)
-		if err != nil {
-			errs.Add("disk:"+partition.Mountpoint, err)
-			continue
-		}
-
-		result.Disk = append(result.Disk, DiskStats{
-			Device:      partition.Device,
-			Mountpoint:  partition.Mountpoint,
-			Fstype:      partition.Fstype,
-			UsedBytes:   usage.Used,
-			TotalBytes:  usage.Total,
-			FreeBytes:   usage.Free,
-			UsedPercent: usage.UsedPercent,
-		})
-	}
-
-	// Network interfaces
-	netCounters, err := gonet.IOCountersWithContext(ctx, true)
-	errs.Add("network", err)
-
-	for _, n := range netCounters {
-		result.Network = append(result.Network, NetworkStats{
-			Interface: n.Name,
-			BytesRecv: n.BytesRecv,
-			BytesSent: n.BytesSent,
-		})
-	}
-
-	// Load average
-	avg, err := load.AvgWithContext(ctx)
-	errs.Add("load", err)
-
-	if err == nil {
-		result.LoadAverage = LoadStats{
-			Load1:  avg.Load1,
-			Load5:  avg.Load5,
-			Load15: avg.Load15,
+	// gopsutil's load.Avg is supported on Linux, but not on Windows or Darwin.
+	// Keep the JSON fields present and zero-valued on those platforms.
+	if runtime.GOOS == "linux" {
+		if avg, err := load.AvgWithContext(ctx); err != nil {
+			errs.Add("load", err)
+		} else {
+			res.LoadAverage = LoadStats{
+				Load1:  avg.Load1,
+				Load5:  avg.Load5,
+				Load15: avg.Load15,
+			}
 		}
 	}
 
-	// Processes
-	processes, err := process.ProcessesWithContext(ctx)
-	errs.Add("processes", err)
-
-	if err == nil {
-		result.ProcessTotal = len(processes)
-
-		for _, p := range processes {
-			name, err := p.NameWithContext(ctx)
-			if err != nil {
+	if counters, err := gonet.IOCountersWithContext(ctx, true); err != nil {
+		errs.Add("network", err)
+	} else {
+		elapsed := now.Sub(m.prevAt).Seconds()
+		next := make(map[string]netPrev, len(counters))
+		for _, counter := range counters {
+			if skipIface(counter.Name) {
 				continue
 			}
 
-			username, _ := p.UsernameWithContext(ctx)
-			memory, _ := p.MemoryInfoWithContext(ctx)
-			threads, _ := p.NumThreadsWithContext(ctx)
-			cpuPercent, _ := p.CPUPercentWithContext(ctx)
-
-			item := ProcessStats{
-				PID:        p.Pid,
-				Name:       name,
-				Username:   username,
-				Threads:    threads,
-				CPUPercent: cpuPercent,
+			stat := NetworkStats{
+				Interface: counter.Name,
+				BytesRecv: counter.BytesRecv,
+				BytesSent: counter.BytesSent,
+			}
+			if previous, ok := m.prevNet[counter.Name]; ok && elapsed > 0 {
+				if counter.BytesRecv >= previous.recv {
+					stat.ReceiveBPS = float64(counter.BytesRecv-previous.recv) * 8 / elapsed
+				}
+				if counter.BytesSent >= previous.sent {
+					stat.SendBPS = float64(counter.BytesSent-previous.sent) * 8 / elapsed
+				}
 			}
 
-			if memory != nil {
-				item.RSSBytes = memory.RSS
-			}
-
-			result.Processes = append(result.Processes, item)
+			next[counter.Name] = netPrev{recv: counter.BytesRecv, sent: counter.BytesSent}
+			res.Network = append(res.Network, stat)
 		}
-
-		// Largest processes by resident memory
-		sort.Slice(result.Processes, func(i, j int) bool {
-			return result.Processes[i].RSSBytes >
-				result.Processes[j].RSSBytes
-		})
-
-		if len(result.Processes) > 50 {
-			result.Processes = result.Processes[:50]
-		}
+		m.prevNet = next
+		m.prevAt = now
 	}
 
-	// TCP connections
-	connections, err := gonet.ConnectionsWithContext(ctx, "tcp")
-	errs.Add("tcp_connections", err)
-
-	if err == nil {
-		result.TCPConnections = len(connections)
+	// Slow tier: do not refresh expensive metrics unless a client has read recently.
+	if m.active(now) {
+		m.refreshSlow(ctx, now, errs)
 	}
 
-	response := Response{
-		CollectedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	if m.slow.disks != nil {
+		res.Disk = m.slow.disks
+	}
+	if m.slow.procs != nil {
+		res.Processes = m.slow.procs
+	}
+	res.ProcessTotal = m.slow.procTotal
+	res.TCPConnections = m.slow.conns
+
+	return Response{
+		CollectedAt: now.UTC().Format(time.RFC3339Nano),
 		Collection: Collection{
 			Partial: len(errs.Errors) > 0,
 			Errors:  errs.Errors,
 		},
-		System: result,
+		System: res,
 		OS: OSStats{
-			CPU:      result.CPU.UsagePercent,
-			RAM:      result.Memory.UsedBytes,
-			TotalRAM: result.Memory.TotalBytes,
-			LoadAvg:  result.LoadAverage.Load1,
-			Conns:    result.TCPConnections,
+			CPU:      res.CPU.UsagePercent,
+			RAM:      res.Memory.UsedBytes,
+			TotalRAM: res.Memory.TotalBytes,
+			LoadAvg:  res.LoadAverage.Load1,
+			Conns:    res.TCPConnections,
 		},
 	}
-
-	return response
 }
 
-// Background collector
-func (m *Monitor) Start(ctx context.Context, interval time.Duration) {
-	// Establish CPU sampling baseline
-	_, _ = cpu.PercentWithContext(ctx, 0, false)
-	_, _ = cpu.PercentWithContext(ctx, 0, true)
+func (m *Monitor) loadStatic(ctx context.Context, errs *MetricError) {
+	info, err := host.InfoWithContext(ctx)
+	if err != nil {
+		errs.Add("host", err)
+		return
+	}
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	m.static = staticInfo{
+		Hostname:        info.Hostname,
+		OS:              info.OS,
+		Platform:        info.Platform,
+		PlatformVersion: info.PlatformVersion,
+		BootTime:        info.BootTime,
+	}
+	if cores, err := cpu.CountsWithContext(ctx, true); err == nil {
+		m.static.Cores = cores
+	}
+	m.staticOK = true
+}
 
-	// Collect immediately
-	m.update(ctx)
+func (m *Monitor) refreshSlow(ctx context.Context, now time.Time, errs *MetricError) {
+	s := &m.slow
 
-	for {
-		select {
-		case <-ctx.Done():
+	// Cache partition enumeration longer than disk usage values.
+	if now.Sub(s.disksAt) >= diskEvery {
+		if s.parts == nil || now.Sub(s.partsAt) >= partsEvery {
+			if partitions, err := disk.PartitionsWithContext(ctx, false); err != nil {
+				errs.Add("disk_partitions", err)
+			} else {
+				s.parts = dedupePartitions(partitions)
+				s.partsAt = now
+			}
+		}
+
+		out := make([]DiskStats, 0, len(s.parts))
+		for _, partition := range s.parts {
+			usage, err := disk.UsageWithContext(ctx, partition.Mountpoint)
+			if err != nil {
+				errs.Add("disk:"+partition.Mountpoint, err)
+				continue
+			}
+			out = append(out, DiskStats{
+				Device:      partition.Device,
+				Mountpoint:  partition.Mountpoint,
+				Fstype:      partition.Fstype,
+				UsedBytes:   usage.Used,
+				TotalBytes:  usage.Total,
+				FreeBytes:   usage.Free,
+				UsedPercent: usage.UsedPercent,
+			})
+		}
+		s.disks = out
+		s.disksAt = now
+	}
+
+	if now.Sub(s.connsAt) >= connsEvery {
+		if count, err := countTCP(ctx); err != nil {
+			errs.Add("tcp_connections", err)
+		} else {
+			s.conns = count
+		}
+		s.connsAt = now
+	}
+
+	if now.Sub(s.procAttemptAt) >= processCollectionInterval() {
+		s.procAttemptAt = now
+		procs, total, err := m.collectProcessesPlatform(ctx, now)
+		if err != nil {
+			errs.Add("processes", err)
+			// Retain the last successful result and CPU samples after a failed attempt.
 			return
-		case <-ticker.C:
-			m.update(ctx)
+		}
+		s.procs = procs
+		s.procTotal = total
+		s.procsAt = now
+	}
+}
+
+// collectProcessesPortable is used by Linux and macOS. It performs one process
+// enumeration, reads name/RSS to rank candidates, then queries CPU only for Top 50
+// and username/thread details only for Top 10.
+func (m *Monitor) collectProcessesPortable(ctx context.Context, now time.Time) ([]ProcessStats, int, error) {
+	procs, err := process.ProcessesWithContext(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	candidates := make([]processCandidate, 0, len(procs))
+	livePIDs := make(map[int32]struct{}, len(procs))
+
+	for _, proc := range procs {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+		livePIDs[proc.Pid] = struct{}{}
+
+		name, err := proc.NameWithContext(ctx)
+		if err != nil {
+			continue // processes can exit or deny access during enumeration
+		}
+		memory, err := proc.MemoryInfoWithContext(ctx)
+		if err != nil || memory == nil {
+			continue
+		}
+
+		candidates = append(candidates, processCandidate{
+			stat: ProcessStats{
+				PID:      proc.Pid,
+				Name:     name,
+				RSSBytes: memory.RSS,
+			},
+			proc: proc,
+		})
+	}
+
+	return m.finishProcessCandidates(ctx, now, candidates, len(procs), livePIDs, nil, false)
+}
+
+func (m *Monitor) finishProcessCandidates(
+	ctx context.Context,
+	now time.Time,
+	candidates []processCandidate,
+	total int,
+	livePIDs map[int32]struct{},
+	threadCounts map[int32]int32,
+	threadsFromSnapshot bool,
+) ([]ProcessStats, int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].stat.RSSBytes > candidates[j].stat.RSSBytes
+	})
+	if len(candidates) > topProcs {
+		candidates = candidates[:topProcs]
+	}
+
+	// Keep only baselines for PIDs that still exist. A PID that temporarily falls
+	// outside Top 50 keeps its last sample; when it returns, the longer elapsed
+	// sample interval is used rather than the last collection-attempt interval.
+	if m.procCPUSamples == nil {
+		m.procCPUSamples = make(map[int32]processCPUSample)
+	}
+	for pid := range m.procCPUSamples {
+		if _, alive := livePIDs[pid]; !alive {
+			delete(m.procCPUSamples, pid)
 		}
 	}
+
+	out := make([]ProcessStats, len(candidates))
+	for i := range candidates {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+
+		candidate := &candidates[i]
+		if times, err := candidate.proc.TimesWithContext(ctx); err == nil && times != nil {
+			createdAt, _ := candidate.proc.CreateTimeWithContext(ctx)
+			candidate.stat.CPUPercent = m.sampleProcessCPU(
+				candidate.stat.PID,
+				createdAt,
+				times.User+times.System,
+				now,
+			)
+		}
+
+		if i < detailProcs {
+			candidate.stat.Username, _ = candidate.proc.UsernameWithContext(ctx)
+			if threadsFromSnapshot {
+				candidate.stat.Threads = threadCounts[candidate.stat.PID]
+			} else if threads, err := candidate.proc.NumThreadsWithContext(ctx); err == nil {
+				candidate.stat.Threads = threads
+			}
+		}
+		out[i] = candidate.stat
+	}
+
+	return out, total, nil
+}
+
+func (m *Monitor) sampleProcessCPU(pid int32, createdAt int64, totalSeconds float64, now time.Time) float64 {
+	previous, ok := m.procCPUSamples[pid]
+	m.procCPUSamples[pid] = processCPUSample{
+		createdAt:    createdAt,
+		totalSeconds: totalSeconds,
+		sampledAt:    now,
+	}
+
+	// PID values are reused. A changed creation timestamp means this is a new process.
+	if !ok || (createdAt != 0 && previous.createdAt != 0 && createdAt != previous.createdAt) || totalSeconds < previous.totalSeconds {
+		return 0
+	}
+	elapsed := now.Sub(previous.sampledAt).Seconds()
+	if elapsed <= 0 {
+		return 0
+	}
+	return (totalSeconds - previous.totalSeconds) / elapsed * 100
+}
+
+func skipIface(name string) bool {
+	return name == "lo" ||
+		strings.Contains(strings.ToLower(name), "loopback") ||
+		strings.HasPrefix(name, "veth") ||
+		strings.HasPrefix(name, "docker") ||
+		strings.HasPrefix(name, "br-")
+}
+
+func dedupePartitions(in []disk.PartitionStat) []disk.PartitionStat {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]disk.PartitionStat, 0, len(in))
+	for _, partition := range in {
+		// A single device may legitimately be mounted at multiple mountpoints.
+		key := partition.Device + "\x00" + partition.Mountpoint
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, partition)
+	}
+	return out
+}
+
+func countTCP(ctx context.Context) (int, error) {
+	if runtime.GOOS == "linux" {
+		total := 0
+		for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+			count, err := countLines(path)
+			if err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				return 0, err
+			}
+			total += count
+		}
+		return total, nil
+	}
+
+	connections, err := gonet.ConnectionsWithContext(ctx, "tcp")
+	if err != nil {
+		return 0, err
+	}
+	return len(connections), nil
+}
+
+func countLines(path string) (int, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	count := 0
+	for scanner.Scan() {
+		count++
+	}
+	if err := scanner.Err(); err != nil {
+		return 0, err
+	}
+	if count > 0 {
+		count-- // exclude header row
+	}
+	return count, nil
+}
+
+func (m *Monitor) Start(ctx context.Context, interval time.Duration) {
+	m.startOnce.Do(func() {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if interval <= 0 {
+			interval = fastEvery
+		}
+
+		// Establish a non-blocking CPU baseline before the first snapshot.
+		_, _ = cpu.PercentWithContext(ctx, 0, true)
+		m.update(ctx)
+
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				m.update(ctx)
+			}
+		}
+	})
 }
 
 func (m *Monitor) update(ctx context.Context) {
 	response := m.Collect(ctx)
-
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	now := time.Now()
-
-	if m.previousNet == nil {
-		m.previousNet = make(map[string]gonet.IOCountersStat)
-	}
-
-	if !m.previousAt.IsZero() {
-		elapsed := now.Sub(m.previousAt).Seconds()
-
-		if elapsed > 0 {
-			for i := range response.System.Network {
-				current := response.System.Network[i]
-
-				previous, exists := m.previousNet[current.Interface]
-				if !exists {
-					continue
-				}
-
-				currentCounter := gonet.IOCountersStat{
-					BytesRecv: current.BytesRecv,
-					BytesSent: current.BytesSent,
-				}
-
-				if currentCounter.BytesRecv >= previous.BytesRecv {
-					response.System.Network[i].ReceiveBPS =
-						float64(currentCounter.BytesRecv-previous.BytesRecv) *
-							8 / elapsed
-				}
-
-				if currentCounter.BytesSent >= previous.BytesSent {
-					response.System.Network[i].SendBPS =
-						float64(currentCounter.BytesSent-previous.BytesSent) *
-							8 / elapsed
-				}
-			}
-		}
-	}
-
-	for _, n := range response.System.Network {
-		m.previousNet[n.Interface] = gonet.IOCountersStat{
-			BytesRecv: n.BytesRecv,
-			BytesSent: n.BytesSent,
-		}
-	}
-
-	m.previousAt = now
 	m.latest = response
+	m.seq++
 	m.ready = true
+	m.mu.Unlock()
 }
 
 func (m *Monitor) Get() (Response, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
+	m.touch()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.latest, m.ready
+}
+
+// Payload returns cached JSON. It marshals at most once for each monitor update.
+func (m *Monitor) Payload() ([]byte, uint64, bool) {
+	m.touch()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.ready {
+		return nil, 0, false
+	}
+	if m.payloadSeq != m.seq {
+		payload, err := json.Marshal(m.latest)
+		if err != nil {
+			return nil, 0, false
+		}
+		m.payload = payload
+		m.payloadSeq = m.seq
+	}
+	return m.payload, m.seq, true
 }
 
 func MonitorService(c fiber.Ctx) error {
 	m := GetMonitor()
-
 	if m == nil {
 		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
 			"status":  false,
@@ -429,8 +746,7 @@ func MonitorService(c fiber.Ctx) error {
 		})
 	}
 
-	response, ready := m.Get()
-
+	payload, _, ready := m.Payload()
 	if !ready {
 		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
 			"status":  false,
@@ -438,44 +754,42 @@ func MonitorService(c fiber.Ctx) error {
 		})
 	}
 
-	// Normal JSON response
 	if c.Query("stream") != "true" {
-		return c.Status(fiber.StatusOK).JSON(response)
+		c.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		return c.Status(fiber.StatusOK).Send(payload)
 	}
 
-	// SSE headers
 	c.Set("Content-Type", "text/event-stream")
 	c.Set("Cache-Control", "no-cache")
 	c.Set("Connection", "keep-alive")
 	c.Set("X-Accel-Buffering", "no")
 
 	return c.SendStreamWriter(func(w *bufio.Writer) {
-		ticker := time.NewTicker(2 * time.Second)
+		ticker := time.NewTicker(fastEvery)
 		defer ticker.Stop()
 
+		var lastSeq uint64
 		for {
-			metrics, ready := m.Get()
-
-			if ready {
-				data, err := json.Marshal(metrics)
-				if err != nil {
-					return
-				}
-
-				if _, err := fmt.Fprintf(w, "event: metrics\ndata: %s\n\n", data); err != nil {
-					return
-				}
-			} else {
+			data, seq, ok := m.Payload()
+			switch {
+			case !ok:
 				if _, err := fmt.Fprint(w, ": waiting for metrics\n\n"); err != nil {
 					return
 				}
+			case seq != lastSeq:
+				if _, err := fmt.Fprintf(w, "event: metrics\ndata: %s\n\n", data); err != nil {
+					return
+				}
+				lastSeq = seq
+			default:
+				if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+					return
+				}
 			}
 
-			// Detect disconnected clients
 			if err := w.Flush(); err != nil {
 				return
 			}
-
 			<-ticker.C
 		}
 	})

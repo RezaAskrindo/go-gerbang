@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -75,14 +76,20 @@ func createSession(accessKey string, secretAccessKey string, endpoint string) (*
 }
 
 func handleS3Upload(
-	accessKey string,
-	secretAccessKey string,
+	// accessKey string,
+	// secretAccessKey string,
 	endpoint string,
 	bucketName string,
 	region string,
 	rawLocation string,
 	files []*multipart.FileHeader,
 ) error {
+	accessKey := config.Config("S3_ACCESS_KEY")
+	secretAccessKey := config.Config("S3_SECRET_KEY")
+	if accessKey == "" || secretAccessKey == "" {
+		return errors.New("S3_ACCESS_KEY is not defined")
+	}
+
 	minioClient, err := createSession(accessKey, secretAccessKey, endpoint)
 	if err != nil {
 		return err
@@ -369,7 +376,15 @@ func HandleFileUpload(c fiber.Ctx) error {
 			return fiber.NewError(fiber.StatusBadRequest, "invalid config")
 		}
 
-		if err := handleS3Upload(cfg.AccessKey, cfg.SecretKey, cfg.Endpoint, cfg.Bucket, cfg.Region, rawLocation, files); err != nil {
+		if err := handleS3Upload(
+			// cfg.AccessKey,
+			// cfg.SecretKey,
+			cfg.Endpoint,
+			cfg.Bucket,
+			cfg.Region,
+			rawLocation,
+			files,
+		); err != nil {
 			return handlers.InternalServerErrorResponse(c, err)
 		}
 		return handlers.SuccessResponse(c, true, "success upload file to s3 server", nil, nil)

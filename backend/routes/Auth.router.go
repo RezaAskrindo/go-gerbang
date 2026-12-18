@@ -11,7 +11,8 @@ import (
 
 func AuthRoutes(app *fiber.App) {
 	auth := app.Group("/api/v1/auth")
-	auth.Use(handlers.MaxBodySize(config.BodySizeLimit))
+	// auth.Use(handlers.MaxBodySize(config.BodySizeLimit))
+	auth.Use(handlers.LimitBody(int64((config.BodySizeLimit))))
 
 	auth.Post("/less-secure/login", middleware.ValidateCaptcha, services.Login)
 	auth.Post("/less-secure/refresh-token", middleware.ValidateCaptcha, services.RefreshAuth)

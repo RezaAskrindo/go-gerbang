@@ -7,10 +7,10 @@ type Service struct {
 	AuthProtection    bool   `json:"auth_protection"`
 	SessionProtection bool   `json:"session_protection"`
 	CsrfProtection    bool   `json:"csrf_protection"`
-	RbacProtection    bool   `json:"rbac_protection"`
 	Status            bool   `json:"status"`
-	LimitBodySize     bool   `json:"limit_body_size"`
-	// JwtProtection     bool   `json:"jwt_protection"`
+	LimitBodySize     *bool  `json:"limit_body_size"`
+	Raw               bool   `json:"raw"`
+	PreserveHost      bool   `json:"preserve_host"`
 }
 
 type ConfigServices struct {

@@ -1,10 +1,10 @@
 package main
 
 import (
+	// _ "net/http/pprof"
 	"context"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -22,7 +22,6 @@ import (
 
 	"github.com/KimMachineGun/automemlimit/memlimit"
 	"github.com/goccy/go-json"
-	"github.com/gofiber/contrib/v3/circuitbreaker"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/cors"
 	"github.com/gofiber/fiber/v3/middleware/encryptcookie"
@@ -37,6 +36,12 @@ import (
 )
 
 func main() {
+	// CHECK CPU PERFORMANCE
+	// go tool pprof -top -nodecount=25 "http://127.0.0.1:6060/debug/pprof/profile?seconds=30"
+	// go func() {
+	// 	log.Println(http.ListenAndServe("localhost:6060", nil))
+	// }()
+
 	// runtime.GOMAXPROCS(coreCPU) // change to maxprocs
 	if _, err := maxprocs.Set(); err != nil {
 		log.Printf("automaxprocs: %v", err)
@@ -73,44 +78,38 @@ func main() {
 
 	database.ConnectGormDB()
 	broker.StartingNatsClient()
-	defer broker.NatsClient.Drain()
+	// defer broker.NatsClient.Drain()
 
+	// METRIC ALL - HAVE PERFORMANCE ISSUE
 	services.InitMonitor()
 
 	app := fiber.New(fiber.Config{
-		JSONEncoder:       json.Marshal,
-		JSONDecoder:       json.Unmarshal,
-		BodyLimit:         50 * 1024 * 1024, // this is the default limit of 50MB
+		JSONEncoder: json.Marshal,
+		JSONDecoder: json.Unmarshal,
+		// BodyLimit:         50 * 1024 * 1024, // this is the default limit of 50MB
+		BodyLimit:         5 * 1024 * 1024, // this is the default limit of 5MB
+		StreamRequestBody: true,
 		ServerHeader:      config.AppName,
 		AppName:           config.AppName,
 		CaseSensitive:     true,
-		ProxyHeader:       "X-Forwarded-For",
+		TrustProxy:        true,
+		ProxyHeader:       fiber.HeaderXForwardedFor,
+		TrustProxyConfig: fiber.TrustProxyConfig{
+			Loopback:  true,
+			LinkLocal: true,
+			Private:   true,
+		},
 		ReduceMemoryUsage: true,
 		// NEW CONFIG
-		ReadTimeout:  50 * time.Second,
-		WriteTimeout: 50 * time.Second,
-		IdleTimeout:  50 * time.Second,
-		Concurrency:  2048,
-		// ReadBufferSize:  4096,
-		// WriteBufferSize: 4096,
+		ReadTimeout:  5 * time.Minute,
+		WriteTimeout: 5 * time.Minute,
+		IdleTimeout:  10 * time.Minute,
+		Concurrency:  512,
 	})
 
-	app.Use(idempotency.New(idempotency.Config{
-		Storage: middleware.StorageIdempotency,
-		Next: func(c fiber.Ctx) bool {
-			m := c.Method()
-			return m != fiber.MethodPost
-		},
-		KeyHeader: "Gerbang-Idempotency-Key",
-		Lifetime:  24 * time.Hour,
-	}))
+	app.Use(recover.New())
 
-	app.Use(requestid.New(requestid.Config{
-		Header: "Gerbang-Request-ID",
-		Generator: func() string {
-			return "static-id"
-		},
-	}))
+	app.Use(requestid.New())
 
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: config.GetTrustedOrigins(),
@@ -131,13 +130,22 @@ func main() {
 		CrossOriginResourcePolicy: "cross-origin",
 	}))
 
-	app.Use(recover.New())
+	app.Use(proxyroute.ScopeIdempotencyKey)
+	app.Use(idempotency.New(idempotency.Config{
+		Storage: middleware.StorageIdempotency,
+		Next: func(c fiber.Ctx) bool {
+			m := c.Method()
+			return m != fiber.MethodPost
+		},
+		KeyHeader: "Gerbang-Idempotency-Key",
+		Lifetime:  24 * time.Hour,
+	}))
 
 	app.Use(encryptcookie.New(encryptcookie.Config{
 		Key: config.Config("KEY_COOKIE_APIGATEWAY"),
 	}))
 
-	app.Use(etag.New())
+	app.Use(etag.New(etag.Config{Next: func(c fiber.Ctx) bool { return proxyroute.IsProxied(c.Path()) }}))
 
 	app.Use(limiter.New(limiter.Config{
 		Storage:    middleware.StorageLimiter,
@@ -147,13 +155,12 @@ func main() {
 			return c.IP()
 		},
 		LimitReached: func(c fiber.Ctx) error {
-			return c.SendString("be slow bro...")
+			return c.Status(fiber.StatusTooManyRequests).JSON(
+				fiber.Map{"code": 429, "status": "error", "message": "too many requests"})
 		},
 	}))
 
 	middleware.InitCSRF()
-
-	app.Get("/", services.MainService)
 
 	ctx := context.Background()
 	err = handlers.InitLogger(ctx)
@@ -161,23 +168,23 @@ func main() {
 		log.Fatalf("Failed to initialize zap logger: %v", err)
 	}
 
+	app.Get("/", services.MainService)
 	app.All("/live", healthcheck.New())
 
-	cb := circuitbreaker.New(circuitbreaker.Config{
-		FailureThreshold: 7,
-		Timeout:          15 * time.Second,
-		SuccessThreshold: 4,
-		IsFailure: func(c fiber.Ctx, err error) bool {
-			return c.Response().StatusCode() >= http.StatusInternalServerError
-		},
-	})
-
-	app.Get("/health/circuit", cb.HealthHandler())
-	app.Get("/metrics/circuit", func(c fiber.Ctx) error {
-		return c.JSON(cb.GetStateStats())
-	})
-
-	app.Use(circuitbreaker.Middleware(cb))
+	// Move to Per Service
+	// cb := circuitbreaker.New(circuitbreaker.Config{
+	// 	FailureThreshold: 7,
+	// 	Timeout:          15 * time.Second,
+	// 	SuccessThreshold: 4,
+	// 	IsFailure: func(c fiber.Ctx, err error) bool {
+	// 		return c.Response().StatusCode() >= http.StatusInternalServerError
+	// 	},
+	// })
+	// app.Get("/health/circuit", cb.HealthHandler())
+	// app.Get("/metrics/circuit", func(c fiber.Ctx) error {
+	// 	return c.JSON(cb.GetStateStats())
+	// })
+	// app.Use(circuitbreaker.Middleware(cb))
 
 	proxyroute.MainProxyRoutes(app)
 
@@ -185,7 +192,7 @@ func main() {
 	routes.AuthRoutes(app)
 
 	app.Use("*", func(c fiber.Ctx) error {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"code": 400, "status": "error", "message": "Not Found Services"})
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"code": 404, "status": "error", "message": "Not Found Services"})
 	})
 
 	fmt.Println("[INFO] Server running " + config.APP_PORT)
@@ -222,6 +229,9 @@ func main() {
 		log.Printf("Listen error after shutdown: %v", err)
 	}
 
+	if err := broker.NatsClient.Drain(); err != nil {
+		log.Printf("NATS drain error: %v", err)
+	}
 	natsDone := make(chan struct{})
 	go func() {
 		natsServer.Shutdown()

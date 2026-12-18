@@ -33,7 +33,10 @@ func MainProxyRoutes(app *fiber.App) {
 
 	go handlers.WatchConfigFile(config.BasePath + config.ConfigPath)
 
-	RegisterRoutes(app)
+	// OLD
+	// RegisterRoutes(app)
+	// NEW
+	RegisterDynamic(app)
 }
 
 // NOTE: FOR LOW VPS
@@ -74,8 +77,9 @@ func RegisterRoutes(app *fiber.App) {
 		if service.SessionProtection {
 			middlewares = append(middlewares, middleware.ValidateSession)
 		}
-		if service.LimitBodySize {
-			middlewares = append(middlewares, handlers.MaxBodySize(config.BodySizeLimit))
+		if *service.LimitBodySize {
+			// middlewares = append(middlewares, handlers.MaxBodySize(config.BodySizeLimit))
+			middlewares = append(middlewares, handlers.LimitBody(int64((config.BodySizeLimit))))
 		}
 
 		// Build args properly

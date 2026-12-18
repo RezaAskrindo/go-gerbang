@@ -59,9 +59,31 @@ func GetConfigurationByGroup(c fiber.Ctx) error {
 
 func UpsertConfiguration(c fiber.Ctx) error {
 	body := []models.Configuration{}
+	deleteOld := fiber.Query[bool](c, "deleteOld")
 
 	if err := handlers.ParseBody(c, &body); err != nil {
 		return handlers.BadRequestErrorResponse(c, err)
+	}
+
+	if deleteOld {
+		if len(body) == 0 {
+			return handlers.UnprocessableEntityErrorResponse(c, fmt.Errorf("configuration data cannot be empty"))
+		}
+
+		group := c.Query("group")
+		configName := c.Query("name")
+		if group == "" || configName == "" {
+			return handlers.UnprocessableEntityErrorResponse(c, fmt.Errorf("group and name is required"))
+		}
+
+		// DELETE OLD CONFIGURATION
+		if err := models.DeleteConfigurationByConfName(group, configName); err != nil {
+			return handlers.NotFoundErrorResponse(c, err)
+		}
+
+		if err := ResetConfigurationIndex(group); err != nil {
+			return handlers.InternalServerErrorResponse(c, err)
+		}
 	}
 
 	if err := models.CreateConfiguration(body).Error; err != nil {
@@ -69,6 +91,21 @@ func UpsertConfiguration(c fiber.Ctx) error {
 	}
 
 	return handlers.SuccessResponse(c, true, "success to insert config", body, nil)
+}
+
+func ResetConfigurationIndex(group string) error {
+	d := &[]models.GroupConfiguration{}
+	if err := models.FindGroupConfiguration(d, "configuration_group = ?", group).Error; err != nil {
+		return err
+	}
+
+	for i, item := range *d {
+		if err := models.UpdateConfigurationIndex(item.ConfigurationGroup, item.ConfigurationName, i).Error; err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func DeleteConfiguration(c fiber.Ctx) error {
@@ -87,16 +124,8 @@ func DeleteConfiguration(c fiber.Ctx) error {
 	}
 
 	// RESET INDEX
-	d := &[]models.GroupConfiguration{}
-	err := models.FindGroupConfiguration(d, "configuration_group = ?", group).Error
-	if err != nil {
+	if err := ResetConfigurationIndex(group); err != nil {
 		return handlers.InternalServerErrorResponse(c, err)
-	}
-
-	if len(*d) > 0 {
-		for i, item := range *d {
-			models.UpdateConfigurationIndex(item.ConfigurationGroup, item.ConfigurationName, i)
-		}
 	}
 
 	return handlers.SuccessResponse(c, true, "success to delete config", nil, nil)

@@ -18,11 +18,12 @@ var baseConfig = basicauth.Config{
 }
 
 func MainRoutes(mainApp *fiber.App) {
-	mainApp.Post("/upload-file", middleware.Auth, services.HandleFileUpload)
-	mainApp.Post("/config-file", middleware.CsrfProtection, middleware.Auth, services.HandleConfigFile)
+	mainApp.Post("/upload-file", middleware.Auth, handlers.LimitBody(50<<20), services.HandleFileUpload)
+	mainApp.Post("/config-file", middleware.CsrfProtection, middleware.Auth, handlers.LimitBody(50<<20), services.HandleConfigFile)
 
 	app := mainApp.Group("/")
-	app.Use(handlers.MaxBodySize(config.BodySizeLimit))
+	// app.Use(handlers.MaxBodySize(config.BodySizeLimit))
+	app.Use(handlers.LimitBody(int64(config.BodySizeLimit)))
 
 	app.Get("/check-migration", services.CheckMigrationStatus)
 
@@ -36,6 +37,22 @@ func MainRoutes(mainApp *fiber.App) {
 	app.Get("/secure-gateway-c-cookie", middleware.CsrfProtectionCookies, services.GetCSRFTokenService)
 
 	// AUTH BASE
+	app.Get("/debug", basicauth.New(baseConfig), func(c fiber.Ctx) error {
+		return c.JSON(fiber.Map{
+			"Get-Trusted-Origin": config.GetTrustedOrigins(),
+			"Body-Limit":         c.App().Config().BodyLimit,
+			"Body-Size-Limit":    config.BodySizeLimit,
+			"Secret-Key-Cookies": config.SecretKey,
+			"Cookie-Key-Cookies": config.CookieKey,
+			"Cookie-Samesite":    config.CookieSameSite,
+			"Cookie-Secure":      config.SecureCookies,
+			"Request-ID":         c.RequestID(),
+			"c.IP()":             c.IP(),                             // Should show real client IP
+			"X-Forwarded-For":    c.Get("X-Forwarded-For"),           // Raw header value
+			"IsProxyTrusted":     c.IsProxyTrusted(),                 // Should be true
+			"RemoteIP":           c.RequestCtx().RemoteIP().String(), // Proxy IP
+		})
+	})
 	app.Get("/migration", basicauth.New(baseConfig), services.MigrationService)
 	app.Post("/migration-admin", basicauth.New(baseConfig), services.MigrateAdminUser)
 
@@ -43,7 +60,9 @@ func MainRoutes(mainApp *fiber.App) {
 	app.Get("/test-protect", middleware.Auth, services.ProtectService)
 
 	app.Get("/log-stats-proxy", middleware.Auth, services.GetStatsLogger)
+	// MONITOR - HAVE PERFORMANCE ISSUE
 	app.Get("/metrics", middleware.Auth, monitor.New(monitor.Config{APIOnly: true}))
+	// METRIC ALL - HAVE PERFORMANCE ISSUE
 	app.Get("/metrics-all", middleware.Auth, services.MonitorService)
 	app.Get("/metrics-jetstream", middleware.Auth, services.JetStreamMetricsHandler)
 

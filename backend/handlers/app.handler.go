@@ -446,24 +446,47 @@ func ExecuteScript(scriptPath, workDir string) error {
 	return nil
 }
 
-func MaxBodySize(max int) fiber.Handler {
+// func MaxBodySize(max int) fiber.Handler {
+// 	return func(c fiber.Ctx) error {
+// 		if contentLength := c.Request().Header.ContentLength(); contentLength > max {
+// 			return c.Status(fiber.StatusInternalServerError).JSON(&ErrorStruct{
+// 				Message: fmt.Sprintf("file request too large: Content-Length %d bytes exceeds max of %d bytes", contentLength, max),
+// 				Status:  false,
+// 				Code:    fiber.StatusInternalServerError,
+// 			})
+// 		}
+
+// 		if len(c.Body()) > max {
+// 			return c.Status(fiber.StatusRequestEntityTooLarge).JSON(&ErrorStruct{
+// 				Message: fmt.Sprintf("file request too large: body size %d bytes exceeds max of %d bytes", len(c.Body()), max),
+// 				Status:  false,
+// 				Code:    fiber.StatusRequestEntityTooLarge,
+// 			})
+// 		}
+
+// 		return c.Next()
+// 	}
+// }
+
+func LimitBody(max int64) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		if contentLength := c.Request().Header.ContentLength(); contentLength > max {
-			return c.Status(fiber.StatusInternalServerError).JSON(&ErrorStruct{
-				Message: fmt.Sprintf("file request too large: Content-Length %d bytes exceeds max of %d bytes", contentLength, max),
-				Status:  false,
-				Code:    fiber.StatusInternalServerError,
-			})
+		rq := c.Request()
+		var size int64
+		if rq.IsBodyStream() {
+			cl := rq.Header.ContentLength() // -1 = chunked, unknown
+			if cl < 0 {
+				return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
+					"code": 413, "status": false, "message": "Content-Length required"})
+			}
+			size = int64(cl)
+		} else {
+			size = int64(len(rq.Body()))
 		}
-
-		if len(c.Body()) > max {
-			return c.Status(fiber.StatusRequestEntityTooLarge).JSON(&ErrorStruct{
-				Message: fmt.Sprintf("file request too large: body size %d bytes exceeds max of %d bytes", len(c.Body()), max),
-				Status:  false,
-				Code:    fiber.StatusRequestEntityTooLarge,
-			})
+		if size > max {
+			return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
+				"code": 413, "status": false,
+				"message": fmt.Sprintf("request too large: %d bytes exceeds max of %d bytes", size, max)})
 		}
-
 		return c.Next()
 	}
 }
