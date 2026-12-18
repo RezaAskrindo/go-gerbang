@@ -265,6 +265,7 @@ func handleCreateUser(msg *nats.Msg) {
 		return
 	}
 
+	// For New User Create Password
 	if req.PasswordResetToken {
 		randomReset := handlers.GenerateResetRandom(64)
 		if err := models.CeneratePasswordResetToken(user.IdAccount, randomReset).Error; err != nil {
@@ -340,7 +341,7 @@ func handleDeleteUser(msg *nats.Msg) {
 		return
 	}
 
-	respond(msg, true, 200, "success to update user", nil)
+	respond(msg, true, 200, "success to delete user", nil)
 }
 
 func jsErr(c fiber.Ctx, status int, err error) error {

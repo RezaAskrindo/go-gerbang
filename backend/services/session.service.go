@@ -14,79 +14,38 @@ import (
 )
 
 func LogoutWeb(c fiber.Ctx) error {
+	domain := c.Query("domain")
+	if domain == "" {
+		return handlers.UnprocessableEntityErrorResponse(c, fmt.Errorf("need domain params"))
+	}
+	defer middleware.ClearAuthCookies(c, domain)
+
 	currSession, err := middleware.SessionStore.Get(c)
-	if err != nil {
-		return handlers.UnauthorizedErrorResponse(c, err)
+	if err == nil {
+		_ = currSession.Destroy()
+		currSession.Release()
 	}
-
-	if err := currSession.Destroy(); err != nil {
-		return handlers.InternalServerErrorResponse(c, err)
-	}
-
-	currSession.Release()
 
 	token := c.Get("Authorization")
 	if token == "" {
 		token = c.Cookies(middleware.CookieRefreshJWT)
 	}
+	token = strings.TrimPrefix(token, "Bearer ")
 
 	if token == "" {
 		return handlers.UnauthorizedErrorResponse(c, fmt.Errorf("missing refresh token"))
 	}
 
-	var refreshToken string
-	if strings.HasPrefix(token, "Bearer ") {
-		refreshToken = token[len("Bearer "):]
-	} else {
-		refreshToken = token
+	if token != "" {
+		if user, err := middleware.Verify(token, "refresh"); err == nil &&
+			user.Jti != nil && *user.Jti != "" && !handlers.IsTokenBlacklisted(*user.Jti) {
+			_ = handlers.BlacklistToken(*user.Jti)
+		}
 	}
 
-	user, err := middleware.Verify(refreshToken, "refresh")
-	if err != nil {
-		return handlers.UnauthorizedErrorResponse(c, fmt.Errorf("invalid refresh token"))
-	}
-
-	jti := user.Jti
-	if jti == nil || *jti == "" || handlers.IsTokenBlacklisted(*jti) {
-		return handlers.UnauthorizedErrorResponse(c, fmt.Errorf("this refresh token is no longer valid"))
-	}
-	err = handlers.BlacklistToken(*jti)
-	if err != nil {
-		return handlers.InternalServerErrorResponse(c, fmt.Errorf("failed to blacklist token"))
-	}
-
-	domain := c.Query("domain")
-
-	// if domain == "" {
-	// 	domain = "siskor.web.id"
-	// }
-
-	middleware.ClearAuthCookies(c, domain)
-	// c.Cookie(&fiber.Cookie{
-	// 	Name:     middleware.CookieRefreshJWT,
-	// 	Value:    "",
-	// 	Expires:  time.Now().Add(-time.Hour),
-	// 	HTTPOnly: true,
-	// 	Secure:   true,
-	// 	SameSite: "Strict",
-	// 	Domain:   domain,
-	// })
-
-	// cookieJWT := new(fiber.Cookie)
-	// cookieJWT.Name = middleware.CookieJWT
-	// cookieJWT.Expires = time.Now().Add(-(time.Hour * 2))
-	// cookieJWT.HTTPOnly = true
-	// cookieJWT.Domain = domain
-	// cookieJWT.Secure = config.SecureCookies
-	// cookieJWT.SameSite = config.CookieSameSite
-	// cookieJWT.SessionOnly = false
-	// c.Cookie(cookieJWT)
-
-	redirectUrl := c.Query("redirectUrl")
-	if redirectUrl != "" {
+	if redirectUrl := c.Query("redirectUrl"); redirectUrl != "" {
 		return c.Redirect().To(redirectUrl)
 	}
-
 	return handlers.SuccessResponse(c, true, "success logout", currSession, nil)
 }
 

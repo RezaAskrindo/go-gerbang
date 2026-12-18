@@ -13,21 +13,12 @@ const (
 	// coreCPU     = 1   // for VCPU is 1
 	MemoryLimit = 128 // for Memory Limit
 	AppName     = "GO Gerbang"
-	VesionApp   = "1.0.11"
+	VesionApp   = "1.0.12"
 )
 
-// FOR WINDOWS
 var BasePath = "."
-var PathEnv = BasePath + "env"
-
-// FOR LINUX
-// var BasePath = "/home/siasura1/golangapp/" //DOMAINESIA
-// var BasePath = "/var/www/services/go-gerbang/" //BIZNET
-// var PathEnv = BasePath + ".env"
 
 func Config(key string) string {
-	// if err := godotenv.Load(PathEnv); err != nil {
-	// For Linux we don't use PathEnv
 	if err := godotenv.Load(); err != nil {
 		log.Printf("Error loading .env file or not define env:%s", key)
 	}
@@ -46,7 +37,6 @@ var SecretKey = Config("SECRET_KEY_APIGATEWAY")
 var CookieKey = Config("KEY_COOKIE_APIGATEWAY")
 
 // DEV
-// var SecureCookies = false //change true to prod false to dev
 var CookieSameSite = "Lax"
 
 // PROD
