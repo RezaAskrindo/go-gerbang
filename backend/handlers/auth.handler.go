@@ -16,6 +16,7 @@ import (
 	"go-gerbang/models"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/utils/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/pquerna/otp"
@@ -48,7 +49,7 @@ func GenerateResetRandom(length int) string {
 	expiryUnixMilli := expiryTime.UnixMilli()
 	expiryTimeStr := strconv.FormatInt(expiryUnixMilli, 10)
 
-	resetRandom := RandomStringV1(length) + "_" + expiryTimeStr
+	resetRandom := utils.GenerateSecureToken(length) + "_" + expiryTimeStr
 	return resetRandom
 }
 

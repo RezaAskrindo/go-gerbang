@@ -10,6 +10,7 @@ import (
 	"go-gerbang/types"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/utils/v2"
 )
 
 func GoogleOAuthLogin(c fiber.Ctx) error {
@@ -66,7 +67,7 @@ func GoogleOAuthLogin(c fiber.Ctx) error {
 		return handlers.UnauthorizedErrorResponse(c, fmt.Errorf("your account is not active or blocked"))
 	}
 
-	randString := handlers.RandomStringV1(24)
+	randString := utils.GenerateSecureToken(24) // Will output ~32 characters
 	userData := handlers.SendSafeUserData(user, randString)
 
 	if err := models.GenerateAuthKeyUser(userData.IdAccount, userData.AuthKey).Error; err != nil {

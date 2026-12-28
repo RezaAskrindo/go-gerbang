@@ -17,6 +17,7 @@ import (
 	"go-gerbang/types"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/utils/v2"
 	"gorm.io/gorm"
 )
 
@@ -192,7 +193,7 @@ func Login(c fiber.Ctx) error {
 		}, nil)
 	}
 
-	randString := handlers.RandomStringV1(24) // Will output ~32 characters
+	randString := utils.GenerateSecureToken(24) // Will output ~32 characters
 
 	user_data := handlers.SendSafeUserData(user, randString)
 
@@ -520,7 +521,7 @@ func VerifyOTPAndLogin(c fiber.Ctx) error {
 
 	// Generate tokens
 	// token, refreshToken := GenerateTokens(user.ID)
-	randString := handlers.RandomStringV1(24)
+	randString := utils.GenerateSecureToken(24)
 	user_data := handlers.SendSafeUserData(user, randString)
 	refreshToken, err := handlers.GenerateTokenJWT(user_data, true)
 	if err != nil {

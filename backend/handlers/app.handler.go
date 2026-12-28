@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -58,17 +57,7 @@ func StructToMap(item any) map[string]any {
 	return res
 }
 
-//	func RandomString(length int) string {
-//		const letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-"
-//		b := make([]byte, length)
-//		for i := range b {
-//			idx, _ := rand.Int(rand.Reader, big.NewInt(int64(len(letters))))
-//			b[i] = letters[idx.Int64()]
-//		}
-//		return string(b)
-//	}
 func RandomString(length int, randomType *string) (string, error) {
-	// Default to string if type not defined
 	if randomType == nil {
 		defaultType := "string"
 		randomType = &defaultType
@@ -98,16 +87,21 @@ func RandomString(length int, randomType *string) (string, error) {
 	return string(b), nil
 }
 
-func RandomStringV1(length int) string {
-	b := make([]byte, length)
-	_, err := rand.Read(b)
-	if err != nil {
-		RandomString(length, nil)
-	}
-	str := base64.RawURLEncoding.EncodeToString(b)
-	str = strings.ReplaceAll(str, "_", "-")
-	return str
-}
+// OLD RANDOM
+// func RandomStringV1(length int) string {
+// b := make([]byte, length)
+// _, err := rand.Read(b)
+// if err != nil {
+// 	RandomString(length, nil)
+// }
+// str := base64.RawURLEncoding.EncodeToString(b)
+// str = strings.ReplaceAll(str, "_", "-")
+// return str
+// V2
+// b := make([]byte, length)
+//  rand.Read(b)
+//  return base64.RawURLEncoding.EncodeToString(b)
+// }
 
 // CONVERT
 func StringToInt(stringData string) int {

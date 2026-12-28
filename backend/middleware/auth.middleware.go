@@ -24,6 +24,21 @@ import (
 	"github.com/steambap/captcha"
 )
 
+const (
+	UserId           = "userId"
+	AuthKey          = "authKey"
+	Username         = "username"
+	FullName         = "fullName"
+	UserActive       = "user-active"
+	CookieJWT        = "__SGJwt"
+	CookieRefreshJWT = "__SGRefreshJwt"
+	CookieSession    = "__SGSession"
+	DisableCSRF      = false
+	CsrfContextKey   = "token_csrf"
+	CsrfHeaderName   = "X-SGCsrf-Token"
+	CsrfCookieName   = "csrf_header"
+)
+
 func initializeStorage(db int) (storage fiber.Storage) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -63,46 +78,29 @@ var StorageRedisFiber fiber.Storage = initializeStorage(0)
 var StorageIdempotency fiber.Storage = initializeStorage(1)
 var StorageLimiter fiber.Storage = initializeStorage(2)
 
-const (
-	UserId           = "userId"
-	AuthKey          = "authKey"
-	Username         = "username"
-	FullName         = "fullName"
-	UserActive       = "user-active"
-	CookieJWT        = "__SGJwt"
-	CookieRefreshJWT = "__SGRefreshJwt"
-	CookieSession    = "__SGSession"
-)
-
 var SessionStore = session.NewStore(session.Config{
-	Extractor:      extractors.FromCookie("__SGSession"),
-	CookieHTTPOnly: true,
-	CookieSecure:   config.SecureCookies,
-	CookieSameSite: config.CookieSameSite,
-	KeyGenerator: func() string {
-		return handlers.RandomStringV1(64)
-	},
+	Extractor:       extractors.FromCookie("__SGSession"),
+	CookieHTTPOnly:  true,
+	CookieSecure:    config.SecureCookies,
+	CookieSameSite:  config.CookieSameSite,
 	Storage:         StorageRedisFiber,
 	IdleTimeout:     30 * time.Minute,
 	AbsoluteTimeout: 24 * time.Hour,
 })
-
-var CsrfActivated = false
-var CsrfContextKey = "token_csrf"
-var CsrfHeaderName = "X-SGCsrf-Token"
 
 var CsrfProtection fiber.Handler
 
 func InitCSRF() fiber.Handler {
 	CsrfProtection = csrf.New(csrf.Config{
 		Next: func(c fiber.Ctx) bool {
-			return CsrfActivated
+			return DisableCSRF
 		},
 		// TODO: migrate KeyLookup: "header:" + CsrfHeaderName
-		CookieName:        "csrf_header",
-		CookieSameSite:    config.CookieSameSite,
-		CookieSecure:      config.SecureCookies,
-		CookieHTTPOnly:    false,
+		CookieName:     CsrfCookieName,
+		CookieSameSite: config.CookieSameSite,
+		CookieSecure:   config.SecureCookies,
+		// IF ERROR PLEASE UPDATE THIS TO :: FALSE ::
+		CookieHTTPOnly:    true,
 		CookieSessionOnly: true,
 		IdleTimeout:       config.CsrfTimeCache,
 		ErrorHandler: func(c fiber.Ctx, err error) error {
@@ -116,17 +114,19 @@ func InitCSRF() fiber.Handler {
 			default:
 				log.Printf("Error CSRF: %v\n", err)
 			}
-			tokenHeader := c.Get("X-SGCsrf-Token")
-			tokenCookie := c.Cookies("csrf_header")
+			tokenHeader := c.Get(CsrfHeaderName)
+			tokenCookie := c.Cookies(CsrfCookieName)
+			log.Println("Debug — Config Secure Cookie: %t\n", config.SecureCookies)
 			log.Printf("Debug — Header: %q, Cookie: %q\n", tokenHeader, tokenCookie)
 			log.Printf("Debug — TrustedOrigins in use: %#v\n", config.GetTrustedOrigins())
 			log.Printf("Debug — Request Origin header: %q\n", c.Get("Origin"))
-			return handlers.ForbiddenErrorResponse(c, fmt.Errorf("CSRF validation failed"))
+			// return handlers.ForbiddenErrorResponse(c, fmt.Errorf("CSRF validation failed"))
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+				"Title":  "Forbidden",
+				"Status": fiber.StatusForbidden,
+			})
 		},
-		Extractor: extractors.FromHeader(CsrfHeaderName),
-		KeyGenerator: func() string {
-			return handlers.RandomStringV1(32)
-		},
+		Extractor:      extractors.FromHeader(CsrfHeaderName),
 		Session:        CsrfStore,
 		TrustedOrigins: config.GetTrustedOrigins(),
 	})
@@ -134,30 +134,28 @@ func InitCSRF() fiber.Handler {
 }
 
 var CsrfStore = session.NewStore(session.Config{
-	IdleTimeout:    config.CsrfTimeCache,                     // Expire sessions after 30 minutes of inactivity
-	Extractor:      extractors.FromCookie("__SGCsrfSession"), // Recommended to use the __Host- prefix when serving the app over TLS
+	IdleTimeout:    config.CsrfTimeCache,
+	Extractor:      extractors.FromCookie("__SGCsrfSession"),
 	CookieSecure:   config.SecureCookies,
 	CookieHTTPOnly: true,
 	CookieSameSite: config.CookieSameSite,
 })
 
-var CsrfProtectionCookies = csrf.New(csrf.Config{
-	Session: CsrfStore,
-	Next: func(c fiber.Ctx) bool {
-		return CsrfActivated
-	},
-	// TODO: migrate KeyLookup: cookie:__SGCsrf
-	CookieName:     "__SGCsrf",
-	CookieHTTPOnly: false,
-	CookieSameSite: config.CookieSameSite,
-	IdleTimeout:    config.CsrfTimeCache,
-	ErrorHandler: func(c fiber.Ctx, err error) error {
-		return handlers.ForbiddenErrorResponse(c, fmt.Errorf("CSRF Token is invalid"))
-	},
-	KeyGenerator: func() string {
-		return handlers.RandomStringV1(32)
-	},
-})
+// NOT USED
+// var CsrfProtectionCookies = csrf.New(csrf.Config{
+// 	Session: CsrfStore,
+// 	Next: func(c fiber.Ctx) bool {
+// 		return DisableCSRF
+// 	},
+// 	// TODO: migrate KeyLookup: cookie:__SGCsrf
+// 	CookieName:     "__SGCsrf",
+// 	CookieHTTPOnly: false,
+// 	CookieSameSite: config.CookieSameSite,
+// 	IdleTimeout:    config.CsrfTimeCache,
+// 	ErrorHandler: func(c fiber.Ctx, err error) error {
+// 		return handlers.ForbiddenErrorResponse(c, fmt.Errorf("CSRF Token is invalid"))
+// 	},
+// })
 
 var CaptchaStore = session.NewStore(session.Config{
 	Extractor:      extractors.FromCookie("__SGCaptcha"),

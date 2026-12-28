@@ -34,7 +34,7 @@ func MainRoutes(mainApp *fiber.App) {
 
 	// GET CSRF TOKEN
 	app.Get("/secure-gateway-c", middleware.CsrfProtection, services.IndexService)
-	app.Get("/secure-gateway-c-cookie", middleware.CsrfProtectionCookies, services.GetCSRFTokenService)
+	// app.Get("/secure-gateway-c-cookie", middleware.CsrfProtectionCookies, services.GetCSRFTokenService)
 
 	// AUTH BASE
 	app.Get("/debug", basicauth.New(baseConfig), func(c fiber.Ctx) error {
