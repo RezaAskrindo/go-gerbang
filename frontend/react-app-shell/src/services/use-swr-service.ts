@@ -55,13 +55,13 @@ export const SWRDashboardConfig: SWRConfiguration = {
 }
 export function GetAuthSession() {
   // const { data, isLoading } = useSWR(`${BackendUrlBase}/api/v1/auth/get-session`, fetchSWR); // using Session
-  const { data, isLoading } = useSWR(`${BackendUrlBase}/api/v1/auth/get-jwt-info`, fetchSWR, {
+  const { data, isLoading, error } = useSWR(`${BackendUrlBase}/api/v1/auth/get-jwt-info`, fetchSWR, {
     revalidateOnFocus: false,
     revalidateIfStale: false,
     revalidateOnReconnect: false
   });// using JWT
 
-  return { data, isLoading };
+  return { data, isLoading, error };
 }
 
 export function CheckMigration() {

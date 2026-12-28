@@ -52,8 +52,11 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 
-import Placeholder from "@/assets/placeholder.svg";
-import LogoReact from "@/assets/react.svg";
+// import Placeholder from "@/assets/placeholder.svg";
+// import LogoReact from "@/assets/react.svg";
+import logo from "@/assets/logo.v1.png"
+import logoDark from "@/assets/logo-dark.png"
+import Image from "@/assets/image-1.jpeg"
 
 import NotFound from "@/components/go-gerbang/not-found";
 // import ResetPasswordForm from "./components/go-gerbang/reset-password-form";
@@ -207,13 +210,6 @@ const NavUser = () => {
                 </div>
               </div>
             </DropdownMenuLabel>
-            {/* <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem>
-                <Bell />
-                Notifications
-              </DropdownMenuItem>
-            </DropdownMenuGroup> */}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={logoutHandle}>
               <LogOut />
@@ -227,9 +223,9 @@ const NavUser = () => {
 }
 
 function useAuth() {
-  const { data, isLoading } = GetAuthSession();
+  const { data, isLoading, error } = GetAuthSession();
 
-  return { auth: data?.status, user: data?.data, isLoading };
+  return { auth: data?.status, user: data?.data, isLoading, error };
 }
 
 const routes: Record<string, React.ComponentType> = {
@@ -300,7 +296,7 @@ function App() {
     )
   }
 
-  const { auth, isLoading } = useAuth();
+  const { auth, isLoading, error } = useAuth();
 
   const { data: checkMigration } = CheckMigration();
 
@@ -329,12 +325,12 @@ function App() {
       </ThemeProvider>
   }
 
-  if (!auth) {
+  if (auth === false || error) {
     return <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
       <AppLogin
-        ImageLogo={LogoReact}
-        ImageLogoWhite={LogoReact}
-        ImageBanner={Placeholder}
+        ImageLogo={logo}
+        ImageLogoWhite={logoDark}
+        ImageBanner={Image}
         loginSend={loginSend}
         HeaderLogin={headerName}
       />
